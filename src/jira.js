@@ -224,3 +224,59 @@ async function updateIssue(actor, issueKey, { summary, description, priority, la
   if (summary) fields.summary = plain(summary, 255);
   if (description !== undefined) fields.description = adf(description);
   if (priority) fields.priority = { name: priority };
+  if (labelsToAdd?.length) {
+    update.labels = labelsToAdd.map((label) => ({ add: String(label).replace(/\s+/g, "-") }));
+  }
+  await call(actor, route`/rest/api/3/issue/${key}`, { method: "PUT", body: { fields, update } });
+  return { key };
+}
+
+async function addComment(actor, issueKey, text) {
+  const key = asIssueKey(issueKey);
+  const body = await call(actor, route`/rest/api/3/issue/${key}/comment`, {
+    method: "POST",
+    body: { body: adf(text) },
+  });
+  return { key, commentId: body.id };
+}
+
+async function getComment(actor, issueKey, commentId) {
+  const key = asIssueKey(issueKey);
+  const body = await call(actor, route`/rest/api/3/issue/${key}/comment/${commentId}?expand=properties`);
+  const internal = (body.properties || []).some(
+    (property) => property.key === "sd.public.comment" && property.value?.internal === true,
+  );
+  return { id: body.id, body: flatten(body.body).trim(), internal, authorId: body.author?.accountId || "" };
+}
+
+async function listTransitions(actor, issueKey) {
+  const key = asIssueKey(issueKey);
+  const body = await call(actor, route`/rest/api/3/issue/${key}/transitions`);
+  return (body.transitions || []).map((transition) => ({
+    id: transition.id,
+    name: transition.name,
+    to: transition.to?.name || "",
+  }));
+}
+
+async function transitionIssue(actor, issueKey, target, comment) {
+  const key = asIssueKey(issueKey);
+  const wanted = String(target || "").trim().toLowerCase();
+  const transitions = await listTransitions(actor, key);
+  const match =
+    transitions.find((transition) => transition.to.toLowerCase() === wanted) ||
+    transitions.find((transition) => transition.name.toLowerCase() === wanted) ||
+    transitions.find((transition) => transition.id === target);
+  if (!match) {
+    const options = transitions.map((transition) => transition.to).join(", ") || "none";
+    throw new Error(`${key} cannot move to "${target}" from its current status. Available: ${options}.`);
+  }
+  const body = { transition: { id: match.id } };
+  if (comment) body.update = { comment: [{ add: { body: adf(comment) } }] };
+  await call(actor, route`/rest/api/3/issue/${key}/transitions`, { method: "POST", body });
+  return { key, status: match.to };
+}
+
+async function assignIssue(actor, issueKey, accountId) {
+  const key = asIssueKey(issueKey);
+  await call(actor, route`/rest/api/3/issue/${key}/assignee`, {
