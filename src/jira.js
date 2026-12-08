@@ -168,3 +168,59 @@ async function countIssues(actor, jql) {
   } catch (error) {
     if (error.status !== 404) throw error;
     return (await searchIssues(actor, jql, { fields: ["summary"], max: 1000 })).length;
+  }
+}
+
+async function getIssue(actor, issueKey, { comments = 5 } = {}) {
+  const key = asIssueKey(issueKey);
+  const body = await call(
+    actor,
+    route`/rest/api/3/issue/${key}?fields=${[...ISSUE_FIELDS, "description", "issuelinks", "comment", "fixVersions", "components"].join(",")}`,
+  );
+  const fields = body.fields || {};
+  const base = summarizeIssue(body);
+  const allComments = fields.comment?.comments || [];
+  return {
+    ...base,
+    description: flatten(fields.description).trim(),
+    fixVersions: (fields.fixVersions || []).map((version) => version.name),
+    components: (fields.components || []).map((component) => component.name),
+    links: (fields.issuelinks || []).map((link) => {
+      const other = link.outwardIssue || link.inwardIssue;
+      return {
+        type: link.outwardIssue ? link.type?.outward : link.type?.inward,
+        key: other?.key,
+        summary: other?.fields?.summary || "",
+        status: other?.fields?.status?.name || "",
+      };
+    }),
+    comments: allComments.slice(-comments).map((comment) => ({
+      id: comment.id,
+      author: comment.author?.displayName || "",
+      authorId: comment.author?.accountId || "",
+      created: comment.created,
+      body: flatten(comment.body).trim(),
+    })),
+  };
+}
+
+async function createIssue(actor, { projectKey, issueType, summary, description, priority, labels }) {
+  const fields = {
+    project: { key: asProjectKey(projectKey) },
+    summary: plain(summary, 255),
+    issuetype: { name: issueType || "Task" },
+    description: adf(description || ""),
+  };
+  if (priority) fields.priority = { name: priority };
+  if (labels?.length) fields.labels = labels.map((label) => String(label).replace(/\s+/g, "-"));
+  const body = await call(actor, route`/rest/api/3/issue`, { method: "POST", body: { fields } });
+  return { key: body.key, id: body.id };
+}
+
+async function updateIssue(actor, issueKey, { summary, description, priority, labelsToAdd }) {
+  const key = asIssueKey(issueKey);
+  const fields = {};
+  const update = {};
+  if (summary) fields.summary = plain(summary, 255);
+  if (description !== undefined) fields.description = adf(description);
+  if (priority) fields.priority = { name: priority };
