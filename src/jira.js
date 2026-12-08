@@ -111,3 +111,60 @@ function summarizeIssue(issue) {
   const fields = issue.fields || {};
   return {
     id: issue.id,
+    key: issue.key,
+    summary: fields.summary || "",
+    status: fields.status?.name || "",
+    statusCategory: fields.status?.statusCategory?.key || "",
+    priority: fields.priority?.name || "",
+    type: fields.issuetype?.name || "",
+    assignee: fields.assignee ? { accountId: fields.assignee.accountId, name: fields.assignee.displayName } : null,
+    reporter: fields.reporter ? { accountId: fields.reporter.accountId, name: fields.reporter.displayName } : null,
+    labels: fields.labels || [],
+    created: fields.created || "",
+    updated: fields.updated || "",
+    resolved: fields.resolutiondate || "",
+    projectKey: fields.project?.key || String(issue.key || "").split("-")[0],
+  };
+}
+
+async function listProjects(actor) {
+  const projects = [];
+  let startAt = 0;
+  for (let page = 0; page < 10; page += 1) {
+    const body = await call(actor, route`/rest/api/3/project/search?maxResults=50&startAt=${startAt}&orderBy=name`);
+    for (const project of body.values || []) {
+      projects.push({ key: project.key, name: project.name, projectTypeKey: project.projectTypeKey || "software" });
+    }
+    if (body.isLast || !(body.values || []).length) break;
+    startAt += (body.values || []).length;
+  }
+  return projects;
+}
+
+async function currentUser(actor) {
+  const body = await call(actor, route`/rest/api/3/myself`);
+  return { accountId: body.accountId, displayName: body.displayName || "Atlassian user" };
+}
+
+async function searchIssues(actor, jql, { fields = ISSUE_FIELDS, max = 50 } = {}) {
+  const issues = [];
+  let nextPageToken;
+  while (issues.length < max) {
+    const body = await call(actor, route`/rest/api/3/search/jql`, {
+      method: "POST",
+      body: { jql, maxResults: Math.min(100, max - issues.length), fields, nextPageToken },
+    });
+    for (const issue of body.issues || []) issues.push(summarizeIssue(issue));
+    nextPageToken = body.nextPageToken;
+    if (!nextPageToken || !(body.issues || []).length) break;
+  }
+  return issues;
+}
+
+async function countIssues(actor, jql) {
+  try {
+    const body = await call(actor, route`/rest/api/3/search/approximate-count`, { method: "POST", body: { jql } });
+    return Number(body.count || 0);
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return (await searchIssues(actor, jql, { fields: ["summary"], max: 1000 })).length;
