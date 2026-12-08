@@ -52,3 +52,56 @@ export function Shell() {
           <label className="flex w-full flex-col gap-1 text-sm md:w-48 md:shrink-0">
             Work item
             <input
+              className="h-11 rounded-md border border-input bg-background px-3 placeholder:text-muted-foreground"
+              value={issueKey}
+              onChange={(event) => setIssueKey(event.target.value.toUpperCase())}
+              placeholder="Optional"
+              aria-label="Work item"
+            />
+          </label>
+          <p className="flex items-center gap-2 text-sm text-muted-foreground md:pb-2">
+            {loading ? <Spinner /> : null}
+            {loading
+              ? "Loading site"
+              : session
+                ? `${session.displayName} · ${session.role} · AI ${session.aiConfigured ? "on" : "off"}`
+                : "Not signed in"}
+          </p>
+        </header>
+        <main className="flex-1 overflow-auto px-4 py-6 md:px-6">
+          <div className="mx-auto flex max-w-7xl flex-col gap-6">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function projectLabel(project: Project) {
+  return `${project.key} · ${project.name}${project.projectTypeKey === "service_desk" ? " (service)" : ""}`;
+}
+
+function ProjectMenu({
+  projects,
+  projectKey,
+  loading,
+  onChange,
+}: {
+  projects: Project[];
+  projectKey: string;
+  loading: boolean;
+  onChange: (key: string) => void;
+}) {
+  return (
+    <Dropdown
+      className="md:w-72 md:shrink-0"
+      label="Project"
+      value={projectKey}
+      loading={loading}
+      placeholder="Choose a project"
+      options={projects.map((project) => ({ value: project.key, label: projectLabel(project) }))}
+      onChange={onChange}
+    />
+  );
+}
