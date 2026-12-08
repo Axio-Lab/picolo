@@ -85,3 +85,46 @@ export function AiNotice() {
         "Ask an organization admin to add a Gemini API key in Admin."
       )}
     </Notice>
+  );
+}
+
+export function RequireCap({ cap, children, fallback }: { cap: Capability; children: ReactNode; fallback?: ReactNode }) {
+  const { can } = usePicolo();
+  return <>{can(cap) ? children : fallback || null}</>;
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+export function Loading({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Spinner />
+      {children}
+    </p>
+  );
+}
+
+export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-border p-3">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-xl font-medium">{value === null || value === undefined ? "–" : value}</span>
+      {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
+    </div>
+  );
+}
+
+export function duration(ms?: number) {
+  if (!ms) return "0 s";
+  if (ms < 60000) return `${Math.round(ms / 1000)} s`;
+  if (ms < 3600000) return `${Math.round(ms / 60000)} min`;
+  return `${Math.round((ms / 3600000) * 10) / 10} h`;
+}
+
+export function when(iso?: string) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
