@@ -41,3 +41,46 @@ export type TraceRow = {
   tests: number;
   passed: number;
   failed: number;
+  notRun: number;
+  openDefects: IssueRef[];
+};
+
+export type RecipeStep = { id: string; action: string; input: Record<string, string>; why: string; approval: boolean; onlyIf: string };
+
+export type Recipe = {
+  id: string;
+  name: string;
+  description: string;
+  projectKey: string;
+  status: "draft" | "published" | "paused";
+  trigger: { event: string; issueTypes: string[]; toStatus: string; commentBy: string };
+  condition: { question: string } | null;
+  steps: RecipeStep[];
+  assumptions: string[];
+  baselineMs: number;
+  sessionId?: string;
+  learnedWithAi?: boolean;
+  stats?: { runs: number; completed: number; failed: number; paused: number; skipped: number; writes: number; timeSavedMs: number; lastRunAt?: string };
+};
+
+export type RunStep = { id: string; action: string; status: string; input?: Record<string, unknown>; output?: unknown; error?: string; reason?: string };
+
+export type Run = {
+  id: string;
+  recipeId: string;
+  recipeName: string;
+  issueKey: string;
+  eventType: string;
+  status: string;
+  steps: RunStep[];
+  error?: string;
+  reason?: string;
+  condition?: { answer: boolean; reason: string };
+  startedAt: string;
+  finishedAt?: string;
+  activeMs?: number;
+};
+
+export type CaptureStep = { id: string; at: string; source: string; action: string; input: Record<string, string>; issueKey: string; issueType?: string };
+
+export type CaptureSession = { id: string; projectKey: string; note: string; status: string; startedAt: string; endedAt?: string; steps: number; durationMs?: number };
