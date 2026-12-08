@@ -41,3 +41,47 @@ export function useAction() {
       return response;
     } finally {
       setPendingName((current) => (current === key ? "" : current));
+    }
+  }
+
+  return { pending: pendingName !== "", pendingName, run };
+}
+
+export function IssueLink({ issueKey, summary }: { issueKey: string; summary?: string }) {
+  const { session } = usePicolo();
+  if (!issueKey) return null;
+  return (
+    <button
+      type="button"
+      className="inline-flex max-w-full items-center gap-1 text-left text-sm underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground"
+      onClick={() => void openInJira(`${session?.siteUrl || ""}/browse/${issueKey}`)}
+    >
+      <span className="shrink-0 font-medium">{issueKey}</span>
+      {summary ? <span className="truncate text-muted-foreground">{summary}</span> : null}
+      <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
+    </button>
+  );
+}
+
+export function Notice({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "warning" }) {
+  return (
+    <div className={tone === "warning" ? "rounded-md border border-warning p-3 text-sm" : "rounded-md border border-border p-3 text-sm text-muted-foreground"}>
+      {children}
+    </div>
+  );
+}
+
+export function AiNotice() {
+  const { session, can } = usePicolo();
+  if (!session || session.aiConfigured) return null;
+  return (
+    <Notice tone="warning">
+      Picolo AI is off on this site.{" "}
+      {can("admin") ? (
+        <NavLink to="/admin" className="underline underline-offset-4">
+          Add a Gemini API key in Admin.
+        </NavLink>
+      ) : (
+        "Ask an organization admin to add a Gemini API key in Admin."
+      )}
+    </Notice>
