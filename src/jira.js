@@ -54,3 +54,60 @@ async function call(actor, path, options = {}) {
       `Jira returned ${response.status}`;
     throw new JiraError(message, response.status);
   }
+  return body;
+}
+
+function plain(value, limit = 4000) {
+  return String(value || "").slice(0, limit);
+}
+
+function adf(textValue) {
+  const paragraphs = plain(textValue, 30000)
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  const content = (paragraphs.length ? paragraphs : [" "]).map((block) => {
+    const lines = block.split("\n");
+    const inline = [];
+    lines.forEach((line, index) => {
+      if (index > 0) inline.push({ type: "hardBreak" });
+      inline.push({ type: "text", text: line || " " });
+    });
+    return { type: "paragraph", content: inline };
+  });
+  return { type: "doc", version: 1, content };
+}
+
+function flatten(node) {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  if (node.type === "hardBreak") return "\n";
+  const parts = [];
+  if (node.text) parts.push(node.text);
+  if (node.type === "mention" && node.attrs?.text) parts.push(node.attrs.text);
+  for (const child of node.content || []) parts.push(flatten(child));
+  const joiner = ["doc", "bulletList", "orderedList"].includes(node.type) ? "\n" : "";
+  const out = parts.join(joiner);
+  return ["paragraph", "heading", "listItem", "codeBlock"].includes(node.type) ? `${out}\n` : out;
+}
+
+function asProjectKey(value) {
+  const key = String(value || "").trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]+$/.test(key)) throw new Error("Select a project first.");
+  return key;
+}
+
+function asIssueKey(value) {
+  const key = String(value || "").trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new Error("Enter a work item key such as PROJ-12.");
+  return key;
+}
+
+function jqlString(value) {
+  return `"${String(value || "").replace(/["\\]/g, " ").trim()}"`;
+}
+
+function summarizeIssue(issue) {
+  const fields = issue.fields || {};
+  return {
+    id: issue.id,
