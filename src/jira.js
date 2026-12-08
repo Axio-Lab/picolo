@@ -280,3 +280,60 @@ async function transitionIssue(actor, issueKey, target, comment) {
 async function assignIssue(actor, issueKey, accountId) {
   const key = asIssueKey(issueKey);
   await call(actor, route`/rest/api/3/issue/${key}/assignee`, {
+    method: "PUT",
+    body: { accountId: accountId || null },
+  });
+  return { key, accountId: accountId || null };
+}
+
+async function linkTypes(actor) {
+  const body = await call(actor, route`/rest/api/3/issueLinkType`);
+  return body.issueLinkTypes || [];
+}
+
+async function linkIssues(actor, { fromKey, toKey, linkType }) {
+  const from = asIssueKey(fromKey);
+  const to = asIssueKey(toKey);
+  const types = await linkTypes(actor);
+  const wanted = String(linkType || "Relates").toLowerCase();
+  const type =
+    types.find((item) => item.name.toLowerCase() === wanted) ||
+    types.find((item) => item.outward.toLowerCase() === wanted || item.inward.toLowerCase() === wanted) ||
+    types.find((item) => item.name.toLowerCase() === "relates") ||
+    types[0];
+  if (!type) throw new Error("This site has no issue link types.");
+  await call(actor, route`/rest/api/3/issueLink`, {
+    method: "POST",
+    body: { type: { name: type.name }, outwardIssue: { key: to }, inwardIssue: { key: from } },
+  });
+  return { from, to, type: type.name };
+}
+
+async function projectVersions(actor, projectKey) {
+  const key = asProjectKey(projectKey);
+  const body = await call(actor, route`/rest/api/3/project/${key}/versions`);
+  return (Array.isArray(body) ? body : []).map((version) => ({
+    id: version.id,
+    name: version.name,
+    released: Boolean(version.released),
+    releaseDate: version.releaseDate || "",
+  }));
+}
+
+async function priorities(actor) {
+  const body = await call(actor, route`/rest/api/3/priority`);
+  return (Array.isArray(body) ? body : []).map((priority) => priority.name);
+}
+
+async function remoteLinks(actor, issueKey) {
+  const key = asIssueKey(issueKey);
+  const body = await call(actor, route`/rest/api/3/issue/${key}/remotelink`);
+  return (Array.isArray(body) ? body : []).map((link) => ({
+    title: link.object?.title || link.object?.url || "Link",
+    url: link.object?.url || "",
+  }));
+}
+
+async function searchUsers(actor, query) {
+  const body = await call(actor, route`/rest/api/3/user/search?query=${String(query || "")}&maxResults=20`);
+  return (Array.isArray(body) ? body : [])
