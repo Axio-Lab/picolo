@@ -55,3 +55,60 @@ export function PicoloProvider({ children }: { children: ReactNode }) {
     } catch {
       // storage can be blocked in the iframe
     }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      const [sessionResult, projectResult] = await Promise.all([
+        callForge<Session>("getSession"),
+        callForge<Project[]>("listProjects"),
+      ]);
+      if (cancelled) return;
+      if (sessionResult.ok && sessionResult.result) setSession(sessionResult.result);
+      if (projectResult.ok && projectResult.result) {
+        const list = projectResult.result;
+        setProjects(list);
+        let remembered = "";
+        try {
+          remembered = window.localStorage.getItem(PROJECT_MEMORY) || "";
+        } catch {
+          remembered = "";
+        }
+        setProjectKeyState((current) => current || (list.some((item) => item.key === remembered) ? remembered : list[0]?.key || ""));
+      }
+      if (!sessionResult.ok || !projectResult.ok) {
+        toast(sessionResult.error || projectResult.error || "Open Picolo from the Jira Apps menu to load this site.", { persist: true });
+      }
+      setLoading(false);
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const value = useMemo(() => {
+    const project = projects.find((item) => item.key === projectKey) || null;
+    return {
+      projects,
+      project,
+      projectKey,
+      setProjectKey,
+      issueKey,
+      setIssueKey,
+      session,
+      refreshSession,
+      can: (cap: Capability) => Boolean(session?.caps.includes(cap)),
+      loading,
+    };
+  }, [projects, projectKey, issueKey, session, loading]);
+
+  return <PicoloContext.Provider value={value}>{children}</PicoloContext.Provider>;
+}
+
+export function usePicolo() {
+  const value = useContext(PicoloContext);
+  if (!value) throw new Error("usePicolo must be used inside PicoloProvider");
+  return value;
+}
