@@ -483,3 +483,63 @@ async function executeRecipe(job) {
     }
   }
 
+  const done = new Set(run.steps.filter((step) => ["done", "skipped", "would run"].includes(step.status)).map((step) => step.id));
+  for (const step of recipe.steps) {
+    if (done.has(step.id)) continue;
+    const record = { id: step.id, action: step.action, status: "running", startedAt: new Date().toISOString() };
+    run.steps = run.steps.filter((item) => item.id !== step.id).concat(record);
+    if (step.onlyIf && !truthy(resolveValue(`{{${step.onlyIf}}}`, vars))) {
+      record.status = "skipped";
+      record.reason = `${step.onlyIf} was false`;
+      continue;
+    }
+    const input = resolveInput(step.input, vars);
+    record.input = input;
+    const kind = ACTIONS[step.action].kind;
+    if (kind === "write") {
+      if (dryRun) {
+        record.status = "would run";
+        continue;
+      }
+      const needsApproval = recipe.status !== "published" || step.approval;
+      if (needsApproval && approvedStepId !== step.id) {
+        record.status = "waiting for approval";
+        run.status = "paused";
+        run.pausedAt = step.id;
+        run.vars = vars.steps;
+        await putItem("approval", recipe.projectKey, {
+          id: run.id,
+          runId: run.id,
+          recipeId: recipe.id,
+          recipeName: recipe.name,
+          issueKey: run.issueKey,
+          stepId: step.id,
+          action: step.action,
+          input,
+          why: step.why,
+          at: new Date().toISOString(),
+        });
+        return finishRun(recipe, run, startedAt);
+      }
+    }
+    try {
+      const output = await runCatalogAction(step.action, input, ctx);
+      vars.steps[step.id] = output;
+      record.output = output;
+      record.status = "done";
+      if (kind === "write") {
+        await addAudit({ action: step.action, accountId: actor, allowed: true, target: input.issueKey || "", source: `recipe ${recipe.name}` });
+      }
+    } catch (error) {
+      record.status = "failed";
+      record.error = error.message;
+      run.status = "failed";
+      run.error = `${step.id} (${step.action}): ${error.message}`;
+      return finishRun(recipe, run, startedAt);
+    }
+  }
+  run.status = dryRun ? "previewed" : "completed";
+  return finishRun(recipe, run, startedAt);
+}
+
+async function finishRun(recipe, run, startedAt, reason) {
