@@ -438,3 +438,66 @@ async function handleCiResults(body, headerToken) {
   const byTitle = Object.fromEntries(tests.map((test) => [test.title.toLowerCase(), test]));
   const outcome = { recorded: 0, defects: [], unmatched: [] };
   for (const result of results) {
+    const test = (result.testId && tests.find((item) => item.id === result.testId)) || byTitle[String(result.title || "").toLowerCase()];
+    if (!test) {
+      outcome.unmatched.push(result.testId || result.title || "unnamed");
+      continue;
+    }
+    const recorded = await recordTestResult(
+      {
+        projectKey: key,
+        testId: test.id,
+        status: result.status,
+        notes: result.message,
+        build: body.build,
+        source: "ci",
+        createDefect: settings.defectOnCiFailure && String(result.status).toLowerCase() === "failed" && !test.lastDefectKey,
+      },
+      { actor: "app", accountId: "ci" },
+    );
+    outcome.recorded += 1;
+    if (recorded.run.defectKey) outcome.defects.push(recorded.run.defectKey);
+  }
+  return outcome;
+}
+
+async function qualityTrends({ projectKey }) {
+  const key = jira.asProjectKey(projectKey);
+  const runs = await listItems("testrun", key, { max: 2000 });
+  const since = Date.now() - 30 * 86400000;
+  const recent = runs.filter((run) => Date.parse(run.at) >= since);
+  const failed = recent.filter((run) => run.status === "failed");
+  const failingByTest = {};
+  for (const run of failed) failingByTest[run.testId] = (failingByTest[run.testId] || 0) + 1;
+  const tests = await listTests({ projectKey: key });
+  const titles = Object.fromEntries(tests.map((test) => [test.id, test.title]));
+  return {
+    tests: tests.length,
+    runs30d: recent.length,
+    passRate30d: recent.length ? Math.round((recent.filter((run) => run.status === "passed").length / recent.length) * 100) : null,
+    failed30d: failed.length,
+    ciRuns30d: recent.filter((run) => run.source === "ci").length,
+    defectsRaised30d: recent.filter((run) => run.defectKey).length,
+    flaky: Object.entries(failingByTest)
+      .filter(([, count]) => count >= 2)
+      .map(([testId, count]) => ({ testId, title: titles[testId] || testId, failures: count }))
+      .slice(0, 10),
+  };
+}
+
+module.exports = {
+  RESULT_STATUSES,
+  listTests,
+  saveTestCases,
+  deleteTest,
+  generateTestCases,
+  recordTestResult,
+  linkDefect,
+  getTraceability,
+  getReleaseReadiness,
+  ciToken,
+  handleCiResults,
+  qualityTrends,
+  qualitySettings,
+  saveQualitySettings,
+};
