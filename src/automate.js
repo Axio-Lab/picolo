@@ -180,3 +180,63 @@ function validateRecipe(raw, projectKey) {
     if (!ACTIONS[step.action]) throw new Error(`Step "${step.id || step.action}" uses an unknown action.`);
     const id = String(step.id || `s${recipe.steps.length + 1}`).replace(/[^a-zA-Z0-9_]/g, "") || `s${recipe.steps.length + 1}`;
     if (seen.has(id)) throw new Error(`Two steps use the id ${id}.`);
+    const input = {};
+    const pairs = Array.isArray(step.input) ? step.input : Object.entries(step.input || {}).map(([name, value]) => ({ name, value }));
+    for (const pair of pairs) {
+      if (pair.value === undefined || pair.value === null) continue;
+      const value = typeof pair.value === "string" ? pair.value : JSON.stringify(pair.value);
+      for (const match of value.matchAll(TEMPLATE)) {
+        const path = match[1].split(".");
+        if (path[0] === "steps" && !seen.has(path[1])) throw new Error(`Step ${id} reads ${match[1]} before that step runs.`);
+        if (!["issue", "steps", "trigger", "project"].includes(path[0])) throw new Error(`Step ${id} uses an unknown variable ${match[1]}.`);
+      }
+      input[jira.plain(pair.name, 60)] = value;
+    }
+    recipe.steps.push({
+      id,
+      action: step.action,
+      input,
+      why: jira.plain(step.why, 300),
+      approval: Boolean(step.approval),
+      onlyIf: step.onlyIf ? jira.plain(step.onlyIf, 200) : "",
+    });
+    seen.add(id);
+  }
+  if (!recipe.steps.length) throw new Error("A recipe needs at least one step.");
+  recipe.projectKey = projectKey;
+  return recipe;
+}
+
+const RECIPE_SCHEMA = {
+  type: "object",
+  properties: {
+    name: { type: "string" },
+    description: { type: "string" },
+    trigger: {
+      type: "object",
+      properties: {
+        event: { type: "string", enum: TRIGGERS },
+        issueTypes: { type: "array", items: { type: "string" } },
+        toStatus: { type: "string" },
+        commentBy: { type: "string", enum: ["anyone", "reporter"] },
+      },
+      required: ["event", "issueTypes", "toStatus", "commentBy"],
+    },
+    condition: {
+      type: "object",
+      description: "A yes or no question about the work item that gates the whole recipe. Use an empty question when every matching item qualifies.",
+      properties: { question: { type: "string" } },
+      required: ["question"],
+    },
+    steps: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          action: { type: "string", enum: Object.keys(ACTIONS) },
+          input: {
+            type: "array",
+            items: { type: "object", properties: { name: { type: "string" }, value: { type: "string" } }, required: ["name", "value"] },
+          },
+          why: { type: "string" },
