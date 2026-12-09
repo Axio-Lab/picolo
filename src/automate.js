@@ -362,3 +362,63 @@ async function setRecipeStatus({ projectKey, recipeId, status }, ctx) {
   }
   await putItem("recipe", recipe.projectKey, recipe);
   await refreshActiveIndex(recipe.projectKey);
+  await graph.queueSync("playbook", recipe.projectKey, { recipeId: recipe.id }, ctx.accountId);
+  return recipe;
+}
+
+async function deleteRecipe({ projectKey, recipeId }, ctx) {
+  const recipe = await getRecipe(projectKey, recipeId);
+  await deleteItem("recipe", recipe.projectKey, recipe.id);
+  await refreshActiveIndex(recipe.projectKey);
+  await graph.queueSync("playbook", recipe.projectKey, { recipeId: recipe.id }, ctx?.accountId);
+  return { deleted: recipe.id };
+}
+
+async function refreshActiveIndex(projectKey) {
+  const recipes = await listRecipes({ projectKey });
+  const active = recipes
+    .filter((recipe) => recipe.status === "published" && recipe.trigger?.event !== "manual")
+    .map((recipe) => ({ id: recipe.id, trigger: recipe.trigger }));
+  await write(`recipes:active:${projectKey}`, { recipes: active });
+}
+
+// ---------- engine ----------
+
+function getPath(vars, path) {
+  return path.split(".").reduce((value, part) => (value === undefined || value === null ? undefined : value[part]), vars);
+}
+
+function resolveValue(value, vars) {
+  if (typeof value !== "string") return value;
+  const whole = value.match(/^\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}$/);
+  if (whole) {
+    const found = getPath(vars, whole[1]);
+    return found === undefined ? "" : found;
+  }
+  return value.replace(TEMPLATE, (_, path) => {
+    const found = getPath(vars, path);
+    if (found === undefined || found === null) return "";
+    return typeof found === "string" ? found : JSON.stringify(found);
+  });
+}
+
+function resolveInput(input, vars) {
+  const out = {};
+  for (const [name, value] of Object.entries(input || {})) {
+    let resolved = resolveValue(value, vars);
+    if (typeof resolved === "string" && /^[[{]/.test(resolved.trim())) {
+      try {
+        resolved = JSON.parse(resolved);
+      } catch (error) {
+        // keep text
+      }
+    }
+    out[name] = resolved;
+  }
+  return out;
+}
+
+function truthy(value) {
+  if (typeof value === "string") return !["", "false", "no", "0"].includes(value.trim().toLowerCase());
+  return Boolean(value);
+}
