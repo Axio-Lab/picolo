@@ -158,3 +158,56 @@ export function QualityPage() {
         </CardHeader>
         <CardContent>
           {trace.length === 0 ? (
+            <Empty>Open work items that are not bugs or epics appear here with their tests and defects.</Empty>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="text-xs text-muted-foreground">
+                  <tr>
+                    <th className="py-2 font-normal">Work item</th>
+                    <th className="py-2 font-normal">Tests</th>
+                    <th className="py-2 font-normal">Passed</th>
+                    <th className="py-2 font-normal">Failed</th>
+                    <th className="py-2 font-normal">Not run</th>
+                    <th className="py-2 font-normal">Open defects</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trace.map((row) => (
+                    <tr key={row.key} className="border-t border-border align-top">
+                      <td className="max-w-xs py-2 pr-3">
+                        <IssueLink issueKey={row.key} summary={row.summary} />
+                      </td>
+                      <td className="py-2">{row.tests === 0 ? <Badge tone="warning">none</Badge> : row.tests}</td>
+                      <td className="py-2">{row.passed}</td>
+                      <td className="py-2">{row.failed ? <Badge tone="danger">{String(row.failed)}</Badge> : 0}</td>
+                      <td className="py-2">{row.notRun}</td>
+                      <td className="py-2">
+                        <div className="flex flex-col gap-1">
+                          {row.openDefects.map((defect) => (
+                            <IssueLink key={defect.key} issueKey={defect.key} />
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <RequireCap cap="build">
+        <CiCard projectKey={projectKey} />
+      </RequireCap>
+    </Page>
+  );
+}
+
+function TestRow({ test, projectKey, onChanged }: { test: TestCase; projectKey: string; onChanged: () => void }) {
+  const { pendingName, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [defect, setDefect] = useState(true);
+
