@@ -176,3 +176,63 @@ async function postJson(url, headers, request, timeoutMs, label) {
     const message = body.error?.message || text.slice(0, 300) || `status ${response.status}`;
     if (response.status === 401 || response.status === 403 || (response.status === 400 && /api key/i.test(message))) {
       throw new AiUnavailableError(`The ${label} API key was rejected. Update it in Admin.`);
+    }
+    if (response.status === 429) throw new Error(`${label} rate limit reached for this key. Try again in a minute.`);
+    throw new Error(`${label} error: ${message}`);
+  }
+  return body;
+}
+
+async function callChat({ url, apiKey, model, system, prompt, schema, maxTokens, timeoutMs, label, tokenField, headers = {} }) {
+  const messages = [];
+  const systemText = `${system || ""}${jsonInstruction(schema)}`.trim();
+  if (systemText) messages.push({ role: "system", content: systemText });
+  messages.push({ role: "user", content: prompt });
+  const request = { model, messages };
+  request[tokenField] = maxTokens || 4096;
+  if (schema) request.response_format = { type: "json_object" };
+  const body = await postJson(url, { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, ...headers }, request, timeoutMs, label);
+  const usage = body.usage || {};
+  return {
+    text: parseAnswer(messageText(body.choices?.[0]?.message?.content)),
+    inputTokens: usage.prompt_tokens || 0,
+    outputTokens: usage.completion_tokens || 0,
+  };
+}
+
+async function callAnthropic({ apiKey, model, system, prompt, schema, maxTokens, timeoutMs }) {
+  const body = await postJson(
+    "https://api.anthropic.com/v1/messages",
+    { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+    {
+      model,
+      max_tokens: maxTokens || 4096,
+      ...(`${system || ""}${jsonInstruction(schema)}`.trim() ? { system: `${system || ""}${jsonInstruction(schema)}`.trim() } : {}),
+      messages: [{ role: "user", content: prompt }],
+    },
+    timeoutMs,
+    "Anthropic",
+  );
+  const usage = body.usage || {};
+  return {
+    text: parseAnswer(messageText(body.content)),
+    inputTokens: usage.input_tokens || 0,
+    outputTokens: usage.output_tokens || 0,
+  };
+}
+
+async function callGemini({ apiKey, model, system, prompt, schema, maxTokens, thinking, timeoutMs }) {
+  const request = {
+    model,
+    input: prompt,
+    system_instruction: system ? `${system}\n\n${DATA_RULES}` : DATA_RULES,
+    store: false,
+    generation_config: { max_output_tokens: maxTokens || 4096 },
+  };
+  if (thinking) request.generation_config.thinking_level = thinking;
+  if (schema) request.response_format = { type: "text", mime_type: "application/json", schema };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs || 20000);
+  let response;
+  try {
