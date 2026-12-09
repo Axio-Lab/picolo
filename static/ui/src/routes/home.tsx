@@ -148,3 +148,53 @@ export function HomePage() {
                         </span>
                       ))}
                     </p>
+                  ) : null}
+                  {decision.delivery.available && decision.delivery.note ? (
+                    <p className="text-xs text-muted-foreground">{decision.delivery.note}</p>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="flex flex-wrap gap-2" role="tablist">
+                {LISTS.map((item) => (
+                  <Button
+                    key={item.key}
+                    role="tab"
+                    aria-selected={list === item.key}
+                    variant={list === item.key ? "default" : "secondary"}
+                    onClick={() => setList(item.key)}
+                  >
+                    {`${item.label} (${decision.lists[item.key]?.length || 0})`}
+                  </Button>
+                ))}
+              </div>
+              {items.length === 0 ? (
+                <Empty>No records exist.</Empty>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {items.map((issue) => (
+                    <li key={issue.key} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
+                      <IssueLink issueKey={issue.key} summary={issue.summary} />
+                      <span className="text-xs text-muted-foreground">
+                        {[issue.status, issue.priority].filter(Boolean).join(" · ")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>How the verdict is decided</CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          Not ready when any open bug is Highest, Blocker, or Critical, any work item has a failing test, or its latest deployment failed or rolled
+          back. At risk when work has no tests, tests not run, other open bugs, work not done, or done work with a pull request still open. Ready
+          otherwise. Each verdict is published to Teamwork Graph so Rovo can answer from it.
+        </CardContent>
+      </Card>
+    </Page>
+  );
+}
