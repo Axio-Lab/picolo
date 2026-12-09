@@ -296,3 +296,62 @@ async function generate({ tier = "fast", system, prompt, schema, maxTokens, thin
     try {
       await recordUsage(inputTokens, outputTokens, model, provider.id);
     } catch (error) {
+      console.warn("usage record skipped", error.message);
+    }
+    if (!schema) return text.trim();
+    const parsed = parseJson(text);
+    if (parsed !== undefined) return parsed;
+    console.warn("unreadable model reply", { provider: provider.id, model, attempt, length: text.length });
+    if (attempt >= 2) throw new Error(`${provider.label} returned a response Picolo could not read. Try again.`);
+  }
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const start = text.search(/[{[]/);
+    const end = Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"));
+    if (start < 0 || end <= start) return undefined;
+    try {
+      return JSON.parse(text.slice(start, end + 1));
+    } catch (inner) {
+      return undefined;
+    }
+  }
+}
+
+async function testKey(apiKey, model, providerId) {
+  const provider = providerById(providerId) || providerById("gemini");
+  const { text } = await complete({
+    provider,
+    apiKey,
+    model: model || provider.fastModel,
+    prompt: "Reply with the single word ready.",
+    maxTokens: 1024,
+    timeoutMs: 15000,
+  });
+  if (!text.trim()) throw new Error(`${provider.label} answered with no text.`);
+  return true;
+}
+
+async function usageThisMonth() {
+  return read(`usage:ai:${new Date().toISOString().slice(0, 7)}`, { calls: 0, inputTokens: 0, outputTokens: 0, models: {} });
+}
+
+module.exports = {
+  PROVIDERS,
+  KEY_SECRET,
+  AiUnavailableError,
+  generate,
+  data,
+  isConfigured,
+  testKey,
+  getAiSettings,
+  saveAiSettings,
+  providerById,
+  usageThisMonth,
+  hostedBudgetUsd,
+  hostedCostUsd,
+  _test: { parseJson },
+};
