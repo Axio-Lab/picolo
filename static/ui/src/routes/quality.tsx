@@ -211,3 +211,56 @@ function TestRow({ test, projectKey, onChanged }: { test: TestCase; projectKey: 
   const [notes, setNotes] = useState("");
   const [defect, setDefect] = useState(true);
 
+  async function record(status: string) {
+    const response = await run(
+      "recordTestResult",
+      { projectKey, testId: test.id, status, notes, createDefect: status === "failed" && defect },
+      { key: `${status}:${test.id}`, success: status === "failed" && defect ? "Failure recorded and a Bug was opened." : "Result recorded." },
+    );
+    if (response.ok) {
+      setNotes("");
+      onChanged();
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" className="text-left text-sm font-medium" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+          {test.title}
+        </button>
+        <div className="flex items-center gap-2">
+          {test.issueKey ? <IssueLink issueKey={test.issueKey} /> : null}
+          <Badge tone={STATUS_TONE[test.lastStatus || "not run"]}>{test.lastStatus || "not run"}</Badge>
+          {test.lastDefectKey ? <IssueLink issueKey={test.lastDefectKey} /> : null}
+        </div>
+      </div>
+      {open ? (
+        <div className="flex flex-col gap-3 text-sm">
+          {test.preconditions ? <p className="text-muted-foreground">Preconditions: {test.preconditions}</p> : null}
+          <ol className="list-decimal pl-5">
+            {test.steps.map((step, index) => (
+              <li key={index}>{step}</li>
+            ))}
+          </ol>
+          <p>Expected: {test.expected}</p>
+          {test.lastRunAt ? <p className="text-xs text-muted-foreground">Last run {when(test.lastRunAt)}</p> : null}
+          <RequireCap cap="write">
+            <Textarea value={notes} placeholder="What happened (used as the actual result on a defect)" aria-label="Run notes" onChange={(event) => setNotes(event.target.value)} />
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="h-5 w-5" checked={defect} onChange={(event) => setDefect(event.target.checked)} />
+              Open a Bug linked to the work item when this fails
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {["passed", "failed", "blocked", "skipped"].map((status) => (
+                <Button
+                  key={status}
+                  variant={status === "failed" ? "destructive" : "secondary"}
+                  loading={pendingName === `${status}:${test.id}`}
+                  onClick={() => void record(status)}
+                >
+                  {status[0].toUpperCase() + status.slice(1)}
+                </Button>
+              ))}
+              <Button
+                variant="ghost"
