@@ -124,3 +124,66 @@ async function generateTestCases({ projectKey, issueKey, fast }, ctx) {
   const { issue, looms } = await issueContextForTests(ctx.actor, issueKey);
   const existing = (await listTests({ projectKey: key, issueKey: issue.key })).map((test) => test.title);
   const result = await llm.generate({
+    tier: fast ? "fast" : "deep",
+    timeoutMs: fast ? 45000 : 120000,
+    maxTokens: 8000,
+    system:
+      "You are a senior QA engineer. Design manual test cases a tester can execute without guessing. " +
+      "Cover each acceptance criterion with at least one positive test, add negative and edge cases for inputs, permissions, and failure paths, " +
+      "and do not repeat tests that already exist. Each step is one concrete action. Never invent product behavior that the work item does not state; " +
+      "put open questions in gaps instead.",
+    prompt: [
+      `Design test cases for ${issue.key}.`,
+      llm.data("work item", {
+        key: issue.key,
+        type: issue.type,
+        summary: issue.summary,
+        description: issue.description,
+        labels: issue.labels,
+        components: issue.components,
+        links: issue.links,
+        comments: issue.comments.map((comment) => `${comment.author}: ${comment.body}`),
+        loomWalkthroughs: looms.map((loom) => loom.title),
+      }),
+      llm.data("existing tests", existing),
+    ].join("\n\n"),
+    schema: TEST_SCHEMA,
+  });
+  const drafts = (result.tests || []).slice(0, 25).map((test) => ({
+    ...test,
+    id: newId("draft"),
+    issueKey: issue.key,
+  }));
+  return { issueKey: issue.key, summary: issue.summary, drafts, gaps: (result.gaps || []).slice(0, 10) };
+}
+
+async function createDefect({ projectKey, test, run, notes }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const lines = [
+    `Test "${test.title}" ${run.status} ${run.source === "ci" ? `in CI${run.build ? ` build ${run.build}` : ""}` : "in a manual run"}.`,
+    "",
+    test.preconditions ? `Preconditions:\n${test.preconditions}` : "",
+    `Steps:\n${test.steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}`,
+    "",
+    `Expected:\n${test.expected}`,
+    "",
+    `Actual:\n${notes || run.notes || "Not recorded."}`,
+    "",
+    `Picolo test id: ${test.id}`,
+  ].filter((line) => line !== null);
+  const created = await jira.createIssue(ctx.actor, {
+    projectKey: key,
+    issueType: "Bug",
+    summary: `[Test failed] ${test.title}`.slice(0, 255),
+    description: lines.join("\n"),
+    labels: ["picolo-defect"],
+  });
+  if (test.issueKey) {
+    try {
+      await jira.linkIssues(ctx.actor, { fromKey: created.key, toKey: test.issueKey, linkType: "Relates" });
+    } catch (error) {
+      console.warn("defect link failed", error.message);
+    }
+  }
+  return created;
+}
