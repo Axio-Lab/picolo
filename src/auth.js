@@ -55,3 +55,60 @@ async function authorize(capability, accountId, actor) {
   }[capability];
   return { allowed: false, role, reason: `Your Picolo role is ${role}. This needs ${needed}.` };
 }
+
+async function setUserRole(targetAccountId, role) {
+  if (!ROLES.includes(role)) throw new Error("Unknown role.");
+  if (!targetAccountId) throw new Error("Choose a person.");
+  await write(`role:${targetAccountId}`, { role, at: new Date().toISOString() });
+  const index = await read("roles:index", { accountIds: [] });
+  if (!index.accountIds.includes(targetAccountId)) {
+    index.accountIds.push(targetAccountId);
+    await write("roles:index", index);
+  }
+  return { accountId: targetAccountId, role };
+}
+
+async function listRoleAssignments() {
+  const index = await read("roles:index", { accountIds: [] });
+  const users = await jira.usersByIds(undefined, index.accountIds);
+  const names = Object.fromEntries(users.map((user) => [user.accountId, user.displayName]));
+  const rows = [];
+  for (const accountId of index.accountIds) {
+    const stored = await read(`role:${accountId}`, null);
+    if (stored?.role) rows.push({ accountId, displayName: names[accountId] || accountId, role: stored.role });
+  }
+  return rows;
+}
+
+async function addAudit({ action, accountId, allowed, reason, target, source }) {
+  const entry = {
+    id: newId("audit"),
+    action,
+    accountId: accountId || "unknown",
+    allowed: Boolean(allowed),
+    reason: reason ? String(reason).slice(0, 300) : "",
+    target: target || "",
+    source: source || "ui",
+    at: new Date().toISOString(),
+  };
+  await putItem("audit", "site", entry, { ttl: { value: 365, unit: "DAYS" } });
+  return entry;
+}
+
+async function getAudit({ cursor, limit } = {}) {
+  return pageItems("audit", "site", { limit: Math.min(Number(limit) || 10, 10), cursor });
+}
+
+module.exports = {
+  ROLES,
+  ROLE_CAPS,
+  getRole,
+  authorize,
+  setUserRole,
+  listRoleAssignments,
+  roleSettings,
+  saveRoleSettings,
+  isSiteAdmin,
+  addAudit,
+  getAudit,
+};
