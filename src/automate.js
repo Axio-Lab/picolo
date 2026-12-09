@@ -59,3 +59,63 @@ async function captureSteps(sessionId) {
 
 async function activeCapture(ctx) {
   const active = await read(`capture:active:${ctx.accountId}`, null);
+  if (!active) return null;
+  const session = await getItem("capture", active.projectKey, active.id);
+  return session ? { session, steps: await captureSteps(session.id) } : null;
+}
+
+async function listCaptures({ projectKey }) {
+  return listItems("capture", jira.asProjectKey(projectKey), { max: 30 });
+}
+
+async function getCapture({ projectKey, sessionId }) {
+  const session = await getItem("capture", jira.asProjectKey(projectKey), sessionId);
+  if (!session) throw new Error("Capture not found.");
+  return { session, steps: await captureSteps(sessionId) };
+}
+
+async function appendStep(sessionId, step) {
+  const row = { id: newId("step"), sessionId, at: new Date().toISOString(), ...step };
+  await putItem("capstep", sessionId, row);
+  return row;
+}
+
+// Picolo's own writes are self-generated events, so the page records them directly.
+async function recordPicoloStep(name, input, ctx) {
+  if (!ACTIONS[name] || ACTIONS[name].kind !== "write") return;
+  const active = await read(`capture:active:${ctx.accountId}`, null);
+  if (!active) return;
+  await appendStep(active.id, { source: "picolo", action: name, input, issueKey: input.issueKey || "" });
+}
+
+function issueFields(issue) {
+  const fields = issue?.fields || {};
+  return {
+    key: issue?.key || "",
+    projectKey: fields.project?.key || String(issue?.key || "").split("-")[0],
+    type: fields.issuetype?.name || fields.issueType?.name || "",
+    summary: fields.summary || "",
+    reporterId: fields.reporter?.accountId || "",
+  };
+}
+
+async function normalizeEvent(event) {
+  const issue = issueFields(event.issue);
+  const actor = event.atlassianId || "";
+  const base = { source: "jira", eventType: event.eventType, issueKey: issue.key, issueType: issue.type, issueSummary: issue.summary };
+  const steps = [];
+  if (event.eventType === "avi:jira:created:issue") {
+    steps.push({
+      ...base,
+      action: "createIssue",
+      input: { projectKey: issue.projectKey, issueType: issue.type, summary: issue.summary },
+    });
+  }
+  if (event.eventType === "avi:jira:updated:issue") {
+    for (const item of event.changelog?.items || []) {
+      if (item.field === "status") steps.push({ ...base, action: "transitionIssue", input: { issueKey: issue.key, status: item.toString } });
+      else if (item.field === "priority") steps.push({ ...base, action: "setPriority", input: { issueKey: issue.key, priority: item.toString } });
+      else if (item.field === "labels") {
+        const before = new Set(String(item.fromString || "").split(/\s+/).filter(Boolean));
+        const added = String(item.toString || "").split(/\s+/).filter((label) => label && !before.has(label));
+        if (added.length) steps.push({ ...base, action: "addLabels", input: { issueKey: issue.key, labels: added.join(",") } });
