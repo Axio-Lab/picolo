@@ -187,3 +187,66 @@ async function createDefect({ projectKey, test, run, notes }, ctx) {
   }
   return created;
 }
+
+async function recordTestResult({ projectKey, testId, status, notes, build, createDefect: wantDefect, source }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const value = String(status || "").toLowerCase();
+  if (!RESULT_STATUSES.includes(value)) throw new Error("Result must be passed, failed, blocked, or skipped.");
+  const test = await getItem("test", key, testId);
+  if (!test) throw new Error("That test is not saved for this project.");
+  const run = {
+    id: newId("run"),
+    testId: test.id,
+    issueKey: test.issueKey,
+    status: value,
+    notes: jira.plain(notes, 2000),
+    build: jira.plain(build, 100),
+    source: source || "manual",
+    by: ctx.accountId,
+    at: new Date().toISOString(),
+    defectKey: "",
+  };
+  if (value === "failed" && wantDefect) {
+    const defect = await createDefect({ projectKey: key, test, run, notes }, ctx);
+    run.defectKey = defect.key;
+  }
+  await putItem("testrun", key, run);
+  test.lastStatus = value;
+  test.lastRunAt = run.at;
+  test.lastDefectKey = run.defectKey || test.lastDefectKey || "";
+  await putItem("test", key, test);
+  if (test.issueKey) await graph.queueSync("tests", key, { issueKey: test.issueKey }, ctx.accountId);
+  return { run, test };
+}
+
+async function linkDefect({ projectKey, testId, notes }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const test = await getItem("test", key, testId);
+  if (!test) throw new Error("That test is not saved for this project.");
+  const run = { status: test.lastStatus || "failed", source: "manual", notes };
+  const defect = await createDefect({ projectKey: key, test, run, notes }, ctx);
+  test.lastDefectKey = defect.key;
+  await putItem("test", key, test);
+  return defect;
+}
+
+async function getTraceability({ projectKey, issueKey }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const tests = await listTests({ projectKey: key, issueKey });
+  const runs = await listItems("testrun", key, { max: 2000 });
+  const jql = issueKey
+    ? `key = ${jira.asIssueKey(issueKey)}`
+    : `project = ${key} AND issuetype not in (Bug, Epic) AND statusCategory != Done ORDER BY updated DESC`;
+  const requirements = (await jira.searchIssues(ctx.actor, jql, { max: 200 })).filter(
+    (issue) => !NON_REQUIREMENT_TYPES.test(issue.type),
+  );
+  const defectKeys = [...new Set(runs.map((run) => run.defectKey).concat(tests.map((test) => test.lastDefectKey)).filter(Boolean))];
+  let defects = [];
+  if (defectKeys.length) {
+    defects = await jira.searchIssues(ctx.actor, `key in (${defectKeys.slice(0, 100).join(",")})`, { max: 100 });
+  }
+  const defectStatus = Object.fromEntries(defects.map((defect) => [defect.key, defect]));
+  const rows = requirements.map((issue) => {
+    const linked = tests.filter((test) => test.issueKey === issue.key);
+    const runsForIssue = runs.filter((run) => run.issueKey === issue.key);
+    const openDefects = [...new Set(runsForIssue.map((run) => run.defectKey).concat(linked.map((test) => test.lastDefectKey)).filter(Boolean))]
