@@ -408,3 +408,62 @@ function RecipeEditor({
             value={draft.condition?.question || ""}
             placeholder="Is this a password reset request?"
             onChange={(event) => setDraft({ ...draft, condition: event.target.value ? { question: event.target.value } : null })}
+          />
+        </Field>
+        <Field label="Description" htmlFor="recipe-description">
+          <Textarea id="recipe-description" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+        </Field>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-sm font-medium">Steps</p>
+          {draft.steps.map((step, index) => (
+            <div key={step.id} className="flex flex-col gap-2 rounded-md border border-border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground">{`${index + 1}. ${step.id}`}</span>
+                  <span className="text-sm font-medium">{step.action}</span>
+                  <Badge tone={kinds[step.action]?.kind === "write" ? "warning" : "neutral"}>{kinds[step.action]?.kind || "action"}</Badge>
+                </div>
+                <Button variant="ghost" onClick={() => setDraft({ ...draft, steps: draft.steps.filter((item) => item.id !== step.id) })}>
+                  Remove
+                </Button>
+              </div>
+              {step.why ? <p className="text-xs text-muted-foreground">{step.why}</p> : null}
+              {Object.entries(step.input).map(([name, input]) => (
+                <Field key={name} label={name} htmlFor={`${step.id}-${name}`} hint={kinds[step.action]?.inputs[name]}>
+                  <Input id={`${step.id}-${name}`} value={input} onChange={(event) => patchStep(step.id, { input: { ...step.input, [name]: event.target.value } })} />
+                </Field>
+              ))}
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label="Only if (optional)" htmlFor={`${step.id}-onlyIf`} hint="An earlier output, for example steps.s2.answer">
+                  <Input id={`${step.id}-onlyIf`} value={step.onlyIf} onChange={(event) => patchStep(step.id, { onlyIf: event.target.value })} />
+                </Field>
+                {kinds[step.action]?.kind === "write" ? (
+                  <label className="flex items-center gap-2 self-end pb-3 text-sm">
+                    <input type="checkbox" className="h-5 w-5" checked={step.approval} onChange={(event) => patchStep(step.id, { approval: event.target.checked })} />
+                    Ask a person before this step, even when published
+                  </label>
+                ) : null}
+              </div>
+            </div>
+          ))}
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-72">
+              <Dropdown
+                label="Add a step"
+                placeholder="Choose an action"
+                value={addAction}
+                loading={catalogLoading}
+                onChange={setAddAction}
+                options={catalog.map((action) => ({ value: action.name, label: `${action.name} (${action.kind})` }))}
+              />
+            </div>
+            <Button variant="secondary" disabled={!addAction} onClick={addStep}>
+              Add
+            </Button>
+          </div>
+        </div>
+
+        {draft.assumptions.length ? (
+          <div className="rounded-md border border-warning p-3 text-sm">
+            <p className="font-medium">Check these assumptions</p>
