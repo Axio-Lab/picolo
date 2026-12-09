@@ -233,3 +233,61 @@ function CaptureCard({ projectKey, onStopped, onLearn, learning }: { projectKey:
   useEffect(() => {
     window.clearInterval(timer.current);
     if (active) timer.current = window.setInterval(() => void poll(), 4000);
+    return () => window.clearInterval(timer.current);
+  }, [Boolean(active)]);
+
+  async function start() {
+    const response = await run<CaptureSession>("startCapture", { projectKey, note }, { success: "Recording. Work the ticket in Jira now." });
+    if (response.ok) {
+      setStopped(null);
+      setNote("");
+      await poll();
+    }
+  }
+
+  async function stop() {
+    const response = await run<{ session: CaptureSession; steps: CaptureStep[] }>("stopCapture", {}, { success: "Capture saved." });
+    if (response.ok && response.result) {
+      setActive(null);
+      setStopped(response.result.session);
+      onStopped();
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{active ? "Recording" : "Record a process"}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {!active ? (
+          <>
+            <p className="max-w-prose text-sm text-muted-foreground">
+              Start recording, then do the work in Jira in another tab. Picolo records what
+              you change on work items in {projectKey || "this project"}.
+            </p>
+            <Field label="What are you about to do?" htmlFor="capture-note" hint="This helps Picolo generalize, for example: resolve password reset requests.">
+              <Input id="capture-note" value={note} onChange={(event) => setNote(event.target.value)} />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={!projectKey} loading={pendingName === "startCapture"} onClick={() => void start()}>
+                Start recording
+              </Button>
+              {stopped ? (
+                <Button variant="secondary" disabled={!stopped.steps} loading={learning} onClick={() => onLearn(stopped.id)}>
+                  {`Learn recipe from ${stopped.steps} steps`}
+                </Button>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm">
+              {active.session.note || "Recording"} · started {when(active.session.startedAt)} in {active.session.projectKey}
+            </p>
+            {active.steps.length === 0 ? <Empty>Waiting for your first change in Jira. Events usually arrive within seconds.</Empty> : null}
+            <ol className="flex flex-col gap-2">
+              {active.steps.map((step) => (
+                <li key={step.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <Badge>{step.action}</Badge>
+                  <IssueLink issueKey={step.issueKey} />
