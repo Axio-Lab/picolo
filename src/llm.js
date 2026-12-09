@@ -236,3 +236,63 @@ async function callGemini({ apiKey, model, system, prompt, schema, maxTokens, th
   const timer = setTimeout(() => controller.abort(), timeoutMs || 20000);
   let response;
   try {
+    response = await fetch(GEMINI_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(request),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error(`Gemini did not answer within ${Math.round((timeoutMs || 20000) / 1000)} seconds.`);
+    throw new Error(`Gemini could not be reached: ${error.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = await response.text();
+  let body = {};
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch (error) {
+    body = {};
+  }
+  if (!response.ok) {
+    const message = body.error?.message || text.slice(0, 300) || `status ${response.status}`;
+    if (response.status === 400 && /api key/i.test(message)) throw new AiUnavailableError("The Gemini API key was rejected. Update it in Admin.");
+    if (response.status === 401 || response.status === 403) throw new AiUnavailableError("The Gemini API key was rejected. Update it in Admin.");
+    if (response.status === 429) throw new Error("Gemini rate limit reached for this key. Try again in a minute.");
+    // Supported thinking levels differ by model; fall back to the model's default.
+    if (response.status === 400 && thinking && /thinking.?level/i.test(message)) {
+      return callGemini({ apiKey, model, system, prompt, schema, maxTokens, timeoutMs });
+    }
+    throw new Error(`Gemini error: ${message}`);
+  }
+  return { body, text: outputText(body) };
+}
+
+async function complete({ provider, apiKey, model, system, prompt, schema, maxTokens, thinking, timeoutMs }) {
+  if (provider.hosted) return callForgeLlm({ model, system, prompt, schema, maxTokens, timeoutMs });
+  if (provider.id === "gemini") {
+    const { body, text } = await callGemini({ apiKey, model, system, prompt, schema, maxTokens, thinking, timeoutMs });
+    const tokens = body.usage || {};
+    return { text, inputTokens: tokens.total_input_tokens || tokens.input_tokens || 0, outputTokens: tokens.total_output_tokens || tokens.output_tokens || 0 };
+  }
+  if (provider.id === "anthropic") return callAnthropic({ apiKey, model, system, prompt, schema, maxTokens, timeoutMs });
+  const chats = {
+    grok: { url: "https://api.x.ai/v1/chat/completions", tokenField: "max_tokens", label: "Grok" },
+    openrouter: { url: "https://openrouter.ai/api/v1/chat/completions", tokenField: "max_tokens", label: "OpenRouter", headers: { "X-Title": "Picolo" } },
+  };
+  const chat = chats[provider.id] || { url: "https://api.openai.com/v1/chat/completions", tokenField: "max_completion_tokens", label: "OpenAI" };
+  return callChat({ ...chat, apiKey, model, system, prompt, schema, maxTokens, timeoutMs });
+}
+
+// tier: "fast" for short interactive answers, "deep" for review, planning, and recipe design.
+async function generate({ tier = "fast", system, prompt, schema, maxTokens, thinking, timeoutMs }) {
+  const settings = await getAiSettings();
+  const { provider, apiKey } = await providerKey(settings.provider);
+  if (!apiKey) throw new AiUnavailableError(`Add a ${provider.label} API key in Admin to turn on Picolo AI.`);
+  const model = tier === "deep" ? settings.deepModel : settings.fastModel;
+  for (let attempt = 1; ; attempt += 1) {
+    const { text, inputTokens, outputTokens } = await complete({ provider, apiKey, model, system, prompt, schema, maxTokens, thinking, timeoutMs });
+    try {
+      await recordUsage(inputTokens, outputTokens, model, provider.id);
+    } catch (error) {
