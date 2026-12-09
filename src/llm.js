@@ -117,3 +117,62 @@ async function callForgeLlm({ model, system, prompt, schema, maxTokens, timeoutM
       chat({
         model,
         messages: [
+          { role: "system", content: `${system ? `${system}\n\n` : ""}${DATA_RULES}${jsonInstruction(schema)}` },
+          { role: "user", content: prompt },
+        ],
+        max_completion_tokens: maxTokens || 4096,
+      }),
+      timeout,
+    ]);
+  } catch (error) {
+    if (/did not answer/.test(error.message)) throw error;
+    throw new Error(`Atlassian AI error: ${error.context?.responseText || error.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const tokens = response.usage || {};
+  return {
+    text: parseAnswer(messageText(response.choices?.[0]?.message?.content)),
+    inputTokens: tokens.input_tokens || 0,
+    outputTokens: tokens.output_tokens || 0,
+  };
+}
+
+function jsonInstruction(schema) {
+  return schema ? `\n\nReply with JSON only, no markdown, matching this schema: ${JSON.stringify(schema)}` : "";
+}
+
+function messageText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((part) => (typeof part === "string" ? part : part?.text || "")).join("");
+}
+
+function parseAnswer(text) {
+  return text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+}
+
+async function postJson(url, headers, request, timeoutMs, label) {
+  const limit = timeoutMs || 20000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), limit);
+  let response;
+  try {
+    response = await fetch(url, { method: "POST", headers, body: JSON.stringify(request), signal: controller.signal });
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error(`${label} did not answer within ${Math.round(limit / 1000)} seconds.`);
+    throw new Error(`${label} could not be reached: ${error.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = await response.text();
+  let body = {};
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch (error) {
+    body = {};
+  }
+  if (!response.ok) {
+    const message = body.error?.message || text.slice(0, 300) || `status ${response.status}`;
+    if (response.status === 401 || response.status === 403 || (response.status === 400 && /api key/i.test(message))) {
+      throw new AiUnavailableError(`The ${label} API key was rejected. Update it in Admin.`);
