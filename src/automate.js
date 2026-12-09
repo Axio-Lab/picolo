@@ -301,3 +301,64 @@ async function learnRecipe({ projectKey, sessionId }, ctx) {
         "then an addComment step whose body is {{steps.<draftStepId>.body}} with the same visibility the person used.",
         "When the person made a judgement (closing, prioritizing, routing), add a decide or classifyRequest step and gate later steps with onlyIf.",
         "Pick the trigger event that started the person's work, and restrict issueTypes to the types the person worked on.",
+        "Mark approval true on steps that send customer-visible replies or close work unless the person clearly does this for every ticket.",
+        "Use only the listed actions and their input names. List every assumption you made.",
+      ].join(" "),
+      prompt: [
+        `Project: ${key}. Person's note about the workflow: ${session.note || "none"}.`,
+        llm.data("available actions", catalogForModel()),
+        llm.data(
+          "recorded steps in order",
+          steps.map((step) => ({ at: step.at, source: step.source, action: step.action, input: step.input, issueType: step.issueType, hints: step.hints })),
+        ),
+        llm.data("work items the person touched", issues),
+      ].join("\n\n"),
+      schema: RECIPE_SCHEMA,
+    });
+  } else {
+    draft = literalRecipe(session, steps);
+  }
+  const recipe = validateRecipe(draft, key);
+  return {
+    ...recipe,
+    id: newId("recipe"),
+    status: "draft",
+    sessionId,
+    baselineMs: session.durationMs || 0,
+    learnedWithAi: await llm.isConfigured(),
+  };
+}
+
+async function saveRecipe({ projectKey, recipe }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const existing = recipe.id ? await getItem("recipe", key, recipe.id) : null;
+  const valid = validateRecipe(recipe, key);
+  const saved = {
+    ...(existing || {}),
+    ...valid,
+    id: existing?.id || recipe.id || newId("recipe"),
+    status: existing?.status === "published" ? "draft" : existing?.status || "draft",
+    ownerAccountId: existing?.ownerAccountId || ctx.accountId,
+    sessionId: existing?.sessionId || recipe.sessionId || "",
+    baselineMs: Number(existing?.baselineMs || recipe.baselineMs || 0),
+    stats: existing?.stats || { runs: 0, completed: 0, failed: 0, paused: 0, skipped: 0, writes: 0, timeSavedMs: 0, aiCalls: 0 },
+    updatedAt: new Date().toISOString(),
+    createdAt: existing?.createdAt || new Date().toISOString(),
+  };
+  await putItem("recipe", key, saved);
+  await refreshActiveIndex(key);
+  await graph.queueSync("playbook", key, { recipeId: saved.id }, ctx.accountId);
+  return saved;
+}
+
+async function setRecipeStatus({ projectKey, recipeId, status }, ctx) {
+  if (!["published", "paused", "draft"].includes(status)) throw new Error("Unknown recipe status.");
+  const recipe = await getRecipe(projectKey, recipeId);
+  recipe.status = status;
+  if (status === "published") {
+    // Autonomous runs act as the person who publishes, so their Jira permissions apply.
+    recipe.ownerAccountId = ctx.accountId;
+    recipe.publishedAt = new Date().toISOString();
+  }
+  await putItem("recipe", recipe.projectKey, recipe);
+  await refreshActiveIndex(recipe.projectKey);
