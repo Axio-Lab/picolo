@@ -291,3 +291,62 @@ function CaptureCard({ projectKey, onStopped, onLearn, learning }: { projectKey:
                 <li key={step.id} className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge>{step.action}</Badge>
                   <IssueLink issueKey={step.issueKey} />
+                  <span className="truncate text-muted-foreground">{summarizeInput(step.input)}</span>
+                </li>
+              ))}
+            </ol>
+            <Button variant="destructive" loading={pendingName === "stopCapture"} onClick={() => void stop()}>
+              Stop recording
+            </Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function summarizeInput(input: Record<string, unknown>) {
+  return Object.entries(input || {})
+    .filter(([name]) => name !== "issueKey")
+    .map(([name, input]) => `${name}: ${value(input).slice(0, 80)}`)
+    .join(" · ");
+}
+
+function RecipeEditor({
+  recipe,
+  catalog,
+  catalogLoading,
+  projectKey,
+  onCancel,
+  onSaved,
+}: {
+  recipe: Recipe;
+  catalog: CatalogAction[];
+  catalogLoading: boolean;
+  projectKey: string;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const { pendingName, run } = useAction();
+  const [draft, setDraft] = useState<Recipe>(recipe);
+  const [addAction, setAddAction] = useState("");
+  const kinds = Object.fromEntries(catalog.map((action) => [action.name, action]));
+
+  useEffect(() => setDraft(recipe), [recipe]);
+
+  function patchStep(id: string, patch: Partial<RecipeStep>) {
+    setDraft((current) => ({ ...current, steps: current.steps.map((step) => (step.id === id ? { ...step, ...patch } : step)) }));
+  }
+
+  function addStep() {
+    const action = kinds[addAction];
+    if (!action) return;
+    const ids = new Set(draft.steps.map((step) => step.id));
+    let index = draft.steps.length + 1;
+    while (ids.has(`s${index}`)) index += 1;
+    const input = Object.fromEntries(Object.keys(action.inputs).map((name) => [name, name === "issueKey" ? "{{issue.key}}" : ""]));
+    setDraft((current) => ({
+      ...current,
+      steps: [...current.steps, { id: `s${index}`, action: action.name, input, why: "", approval: action.kind === "write", onlyIf: "" }],
+    }));
+    setAddAction("");
