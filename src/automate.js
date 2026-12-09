@@ -422,3 +422,64 @@ function truthy(value) {
   if (typeof value === "string") return !["", "false", "no", "0"].includes(value.trim().toLowerCase());
   return Boolean(value);
 }
+
+async function issueVars(actor, issueKey) {
+  if (!issueKey) return {};
+  const issue = await jira.getIssue(actor, issueKey, { comments: 0 });
+  return {
+    key: issue.key,
+    summary: issue.summary,
+    type: issue.type,
+    status: issue.status,
+    priority: issue.priority,
+    reporterId: issue.reporter?.accountId || "",
+    assigneeId: issue.assignee?.accountId || "",
+    projectKey: issue.projectKey,
+  };
+}
+
+async function executeRecipe(job) {
+  const { projectKey, recipeId, issueKey, triggerActor, eventType, mode, resumeRunId, approvedStepId } = job.input;
+  const recipe = await getRecipe(projectKey, recipeId);
+  const owner = recipe.ownerAccountId || job.accountId;
+  const dryRun = mode === "dryRun";
+
+  let run = resumeRunId ? await getItem("run", recipe.projectKey, resumeRunId) : null;
+  // A person who starts a run acts as themselves; event-triggered runs act as the publisher.
+  const actor = run?.actor || job.accountId || owner;
+  const ctx = { actor, accountId: actor, triggerActor: triggerActor || run?.triggerActor || actor, projectKey: recipe.projectKey };
+  if (!run) {
+    run = {
+      actor,
+      id: newId("run"),
+      recipeId: recipe.id,
+      recipeName: recipe.name,
+      projectKey: recipe.projectKey,
+      issueKey: issueKey || "",
+      eventType: eventType || "manual",
+      triggerActor: triggerActor || job.accountId,
+      mode: dryRun ? "dryRun" : "run",
+      status: "running",
+      steps: [],
+      vars: {},
+      startedAt: new Date().toISOString(),
+      activeMs: 0,
+    };
+  }
+  const startedAt = Date.now();
+  const vars = {
+    issue: await issueVars(actor, run.issueKey),
+    trigger: { actor: run.triggerActor, eventType: run.eventType },
+    project: { key: recipe.projectKey },
+    steps: run.vars || {},
+  };
+
+  if (!resumeRunId && recipe.condition?.question && run.issueKey) {
+    const decision = await runCatalogAction("decide", { issueKey: run.issueKey, question: recipe.condition.question }, ctx);
+    run.condition = decision;
+    if (!decision.answer) {
+      run.status = "skipped";
+      return finishRun(recipe, run, startedAt, `Condition not met: ${decision.reason}`);
+    }
+  }
+
