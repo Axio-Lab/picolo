@@ -664,3 +664,64 @@ function matchesTrigger(trigger, event, issue) {
       if (event.eventType !== "avi:jira:commented:issue") return false;
       return trigger.commentBy !== "reporter" || event.atlassianId === issue.reporterId;
     case "status_changed": {
+      if (event.eventType !== "avi:jira:updated:issue") return false;
+      const change = (event.changelog?.items || []).find((item) => item.field === "status");
+      if (!change) return false;
+      return !trigger.toStatus || String(change.toString).toLowerCase() === trigger.toStatus.toLowerCase();
+    }
+    default:
+      return false;
+  }
+}
+
+async function onJiraEvent(event) {
+  if (event.selfGenerated) return;
+  const issue = issueFields(event.issue);
+  if (!issue.key || !issue.projectKey) return;
+
+  const capture = await read(`capture:project:${issue.projectKey}`, { accountIds: [] });
+  if (event.atlassianId && capture.accountIds.includes(event.atlassianId)) {
+    const active = await read(`capture:active:${event.atlassianId}`, null);
+    if (active && active.projectKey === issue.projectKey) {
+      for (const step of await normalizeEvent(event)) await appendStep(active.id, step);
+    }
+  }
+
+  const index = await read(`recipes:active:${issue.projectKey}`, { recipes: [] });
+  for (const entry of index.recipes) {
+    if (!matchesTrigger(entry.trigger, event, issue)) continue;
+    const guardKey = `recipe-guard:${entry.id}:${issue.key}:${event.eventType}`;
+    if (await read(guardKey, null)) continue;
+    await write(guardKey, { at: Date.now() }, { ttl: { value: 2, unit: "MINUTES" } });
+    await startJob(
+      "recipe",
+      { projectKey: issue.projectKey, recipeId: entry.id, issueKey: issue.key, triggerActor: event.atlassianId || "", eventType: entry.trigger.event, mode: "run" },
+      "",
+      { concurrencyKey: `${entry.id}:${issue.key}` },
+    );
+  }
+}
+
+module.exports = {
+  TRIGGERS,
+  startCapture,
+  stopCapture,
+  activeCapture,
+  listCaptures,
+  getCapture,
+  recordPicoloStep,
+  learnRecipe,
+  saveRecipe,
+  listRecipes,
+  setRecipeStatus,
+  deleteRecipe,
+  runRecipe,
+  backtestRecipe,
+  executeRecipe,
+  executeBacktest,
+  listRuns,
+  listApprovals,
+  decideApproval,
+  onJiraEvent,
+  _test: { validateRecipe, resolveInput, matchesTrigger, normalizeEvent, literalRecipe, issueFields },
+};
