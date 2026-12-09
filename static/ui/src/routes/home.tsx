@@ -48,3 +48,53 @@ export function HomePage() {
     return () => {
       cancelled = true;
     };
+  }, [projectKey]);
+
+  async function score() {
+    const response = await run<Decision>("getReleaseReadiness", { projectKey, version });
+    if (response.ok && response.result) {
+      setDecision(response.result);
+      const first = LISTS.find((item) => response.result?.lists[item.key]?.length);
+      setList(first?.key || "blockingBugs");
+    }
+  }
+
+  const items: IssueRef[] = decision?.lists[list] || [];
+
+  return (
+    <Page title="Release readiness" description="Score a release from live Jira work, saved tests, latest results, and open bugs.">
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-end justify-between gap-4">
+          <div className="w-full max-w-xs">
+            <Dropdown
+              label="Scope"
+              hint="Pick an unreleased fix version, or score the open sprint."
+              placeholder="Open sprint, or recent work"
+              value={version}
+              loading={versionsLoading}
+              onChange={setVersion}
+              options={
+                versions.length
+                  ? [
+                      { value: "", label: "Open sprint, or recent work" },
+                      ...versions.map((item) => ({
+                        value: item.name,
+                        label: `${item.name}${item.releaseDate ? ` (due ${item.releaseDate})` : ""}`,
+                      })),
+                    ]
+                  : []
+              }
+            />
+          </div>
+          <Button disabled={!projectKey} loading={pendingName === "getReleaseReadiness"} onClick={() => void score()}>
+            Score release
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {!decision ? (
+            <Empty>Scoring reads the work in scope as you, so your Jira permissions apply.</Empty>
+          ) : (
+            <div className="flex flex-col gap-5 border-t border-border pt-4">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-3">
+                  <Badge tone={tone[decision.verdict]}>{decision.verdict}</Badge>
