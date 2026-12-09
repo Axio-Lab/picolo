@@ -37,3 +37,42 @@ const PROVIDERS = [
     fastModel: "claude-haiku-5-5",
     deepModel: "claude-sonnet-5-5",
   },
+  {
+    id: "grok",
+    label: "Grok",
+    secret: "ai:grok-key",
+    models: ["grok-4.6", "grok-4.7", "grok-4.5"],
+    fastModel: "grok-4.6",
+    deepModel: "grok-4.7",
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    secret: "ai:openrouter-key",
+    models: [
+      "google/gemini-3.8-flash",
+      "google/gemini-4-neon",
+      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-sonnet-5.5",
+      "openai/gpt-5.4-mini",
+      "openai/gpt-5.4",
+      "x-ai/grok-4.7",
+    ],
+    fastModel: "google/gemini-3.8-flash",
+    deepModel: "google/gemini-4-neon",
+  },
+];
+
+function providerById(id) {
+  return PROVIDERS.find((provider) => provider.id === id) || null;
+}
+
+// Picks the fast and deep model for a provider from what was saved, falling
+// back to that provider's defaults when the saved names belong to another one.
+function modelsFor(provider, saved) {
+  const fastModel = provider.models.includes(saved?.fastModel) ? saved.fastModel : provider.fastModel;
+  const deepModel = provider.models.includes(saved?.deepModel) ? saved.deepModel : provider.deepModel;
+  return { fastModel, deepModel };
+}
+
+module.exports = { PROVIDERS, providerById, modelsFor };
