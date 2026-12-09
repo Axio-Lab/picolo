@@ -350,3 +350,61 @@ function RecipeEditor({
       steps: [...current.steps, { id: `s${index}`, action: action.name, input, why: "", approval: action.kind === "write", onlyIf: "" }],
     }));
     setAddAction("");
+  }
+
+  async function save() {
+    const response = await run<Recipe>("saveRecipe", { projectKey, recipe: draft }, { success: "Recipe saved as a draft. Backtest it, then publish." });
+    if (response.ok) onSaved();
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{recipe.stats ? "Edit recipe" : "Review learned recipe"}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {recipe.learnedWithAi === false ? (
+          <Notice tone="warning">AI is off, so this recipe replays the exact values you recorded. Replace fixed values with variables before publishing.</Notice>
+        ) : null}
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="Name" htmlFor="recipe-name">
+            <Input id="recipe-name" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          </Field>
+          <Dropdown
+            label="Trigger"
+            value={draft.trigger.event}
+            onChange={(event) => setDraft({ ...draft, trigger: { ...draft.trigger, event } })}
+            options={Object.entries(TRIGGER_LABELS).map(([event, label]) => ({ value: event, label }))}
+          />
+          <Field label="Work item types" htmlFor="recipe-types" hint="Comma separated. Empty matches every type.">
+            <Input
+              id="recipe-types"
+              value={draft.trigger.issueTypes.join(", ")}
+              onChange={(event) =>
+                setDraft({ ...draft, trigger: { ...draft.trigger, issueTypes: event.target.value.split(",").map((type) => type.trim()).filter(Boolean) } })
+              }
+            />
+          </Field>
+          {draft.trigger.event === "status_changed" ? (
+            <Field label="New status" htmlFor="recipe-status" hint="Empty matches any status change.">
+              <Input id="recipe-status" value={draft.trigger.toStatus} onChange={(event) => setDraft({ ...draft, trigger: { ...draft.trigger, toStatus: event.target.value } })} />
+            </Field>
+          ) : null}
+          {draft.trigger.event === "issue_commented" ? (
+            <Dropdown
+              label="Comment by"
+              value={draft.trigger.commentBy}
+              onChange={(commentBy) => setDraft({ ...draft, trigger: { ...draft.trigger, commentBy } })}
+              options={[
+                { value: "anyone", label: "Anyone" },
+                { value: "reporter", label: "The reporter" },
+              ]}
+            />
+          ) : null}
+        </div>
+        <Field label="Only run when (optional)" htmlFor="recipe-condition" hint="Picolo answers this yes or no from the work item before any step runs.">
+          <Input
+            id="recipe-condition"
+            value={draft.condition?.question || ""}
+            placeholder="Is this a password reset request?"
+            onChange={(event) => setDraft({ ...draft, condition: event.target.value ? { question: event.target.value } : null })}
