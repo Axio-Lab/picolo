@@ -51,3 +51,56 @@ export function QualityPage() {
 
   function updateDraft(id: string, patch: Partial<Draft>) {
     setDrafts((current) => current.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)));
+  }
+
+  async function saveSelected() {
+    const chosen = drafts.filter((draft) => draft.selected);
+    const response = await run<{ saved: number }>(
+      "saveTestCases",
+      {
+        projectKey,
+        issueKey: chosen[0]?.issueKey || target,
+        tests: chosen.map(({ selected: _selected, id: _id, ...test }) => test),
+      },
+      { success: `${chosen.length} tests saved.` },
+    );
+    if (response.ok) {
+      setDrafts((current) => current.filter((draft) => !draft.selected));
+      void refresh();
+    }
+  }
+
+  const visible = tests.filter((test) => !filter || test.issueKey === filter.toUpperCase() || test.title.toLowerCase().includes(filter.toLowerCase()));
+
+  return (
+    <Page title="Quality" description="Design tests from the work item, record manual and CI results, raise defects, and trace coverage.">
+      <AiNotice />
+      <Card>
+        <CardHeader>
+          <CardTitle>Design tests</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-48">
+              <Field label="Work item" htmlFor="test-target">
+                <Input id="test-target" value={target} placeholder="PROJ-12" onChange={(event) => setTarget(event.target.value.toUpperCase())} />
+              </Field>
+            </div>
+            <Button disabled={!projectKey || !target} loading={pendingName === "generateTestCases"} onClick={() => void generate()}>
+              Draft tests with AI
+            </Button>
+          </div>
+          {pendingName === "generateTestCases" ? (
+            <Loading>Reading the work item, its comments, and linked walkthroughs. This takes up to a minute.</Loading>
+          ) : null}
+          {gaps.length ? (
+            <div className="rounded-md border border-warning p-3 text-sm">
+              <p className="font-medium">Questions for the product owner</p>
+              <ul className="mt-1 list-disc pl-5">
+                {gaps.map((gap) => (
+                  <li key={gap}>{gap}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {drafts.map((draft) => (
