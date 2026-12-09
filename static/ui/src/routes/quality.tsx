@@ -104,3 +104,57 @@ export function QualityPage() {
             </div>
           ) : null}
           {drafts.map((draft) => (
+            <div key={draft.id} className="flex flex-col gap-2 rounded-md border border-border p-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  id={`pick-${draft.id}`}
+                  type="checkbox"
+                  className="h-5 w-5"
+                  checked={draft.selected}
+                  onChange={(event) => updateDraft(draft.id, { selected: event.target.checked })}
+                  aria-label={`Save ${draft.title}`}
+                />
+                <Badge>{draft.kind}</Badge>
+                <Badge>{draft.priority}</Badge>
+                {draft.covers ? <span className="text-xs text-muted-foreground">Covers: {draft.covers}</span> : null}
+              </div>
+              <Input value={draft.title} aria-label="Title" onChange={(event) => updateDraft(draft.id, { title: event.target.value })} />
+              <Textarea
+                value={draft.steps.join("\n")}
+                aria-label="Steps, one per line"
+                onChange={(event) => updateDraft(draft.id, { steps: event.target.value.split("\n") })}
+              />
+              <Input value={draft.expected} aria-label="Expected result" onChange={(event) => updateDraft(draft.id, { expected: event.target.value })} />
+            </div>
+          ))}
+          {drafts.length ? (
+            <RequireCap cap="write" fallback={<Empty>Your role can draft tests but not save them.</Empty>}>
+              <Button loading={pendingName === "saveTestCases"} disabled={!drafts.some((draft) => draft.selected)} onClick={() => void saveSelected()}>
+                {`Save ${drafts.filter((draft) => draft.selected).length} selected tests`}
+              </Button>
+            </RequireCap>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-end justify-between gap-3">
+          <CardTitle>{`Tests (${tests.length})`}</CardTitle>
+          <div className="w-64">
+            <Input value={filter} placeholder="Filter by key or title" aria-label="Filter tests" onChange={(event) => setFilter(event.target.value)} />
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {visible.length === 0 ? <Empty>No saved tests yet. Draft tests above, or save your own.</Empty> : null}
+          {visible.slice(0, 100).map((test) => (
+            <TestRow key={test.id} test={test} projectKey={projectKey} onChanged={() => void refresh()} />
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Traceability</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {trace.length === 0 ? (
