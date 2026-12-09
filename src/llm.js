@@ -58,3 +58,62 @@ async function isConfigured() {
 
 function data(label, value) {
   const body = typeof value === "string" ? value : JSON.stringify(value, null, 1);
+  return `<data source="${label}">\n${body.slice(0, 60000)}\n</data>`;
+}
+
+function outputText(body) {
+  const steps = Array.isArray(body.steps) ? body.steps : [];
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index];
+    if (step.type !== "model_output") continue;
+    const content = Array.isArray(step.content) ? step.content : [step.content];
+    const text = content
+      .filter((part) => part && part.type === "text")
+      .map((part) => part.text)
+      .join("");
+    if (text) return text;
+  }
+  return "";
+}
+
+// Hosted calls are billed to the Picolo developer, so each site gets a monthly ceiling.
+// Set it per environment with: forge variables set PICOLO_HOSTED_BUDGET_USD 10
+function hostedBudgetUsd() {
+  const value = Number(process.env.PICOLO_HOSTED_BUDGET_USD);
+  return Number.isFinite(value) && value >= 0 ? value : 10;
+}
+
+function hostedCostUsd(model, inputTokens, outputTokens) {
+  const credits = providerById("atlassian").credits[model] || 40;
+  return (Number(inputTokens || 0) / 1e6) * credits * 0.1 + (Number(outputTokens || 0) / 1e6) * credits * 0.5;
+}
+
+async function recordUsage(inputTokens, outputTokens, model, providerId) {
+  const month = new Date().toISOString().slice(0, 7);
+  const key = `usage:ai:${month}`;
+  const usage = await read(key, { calls: 0, inputTokens: 0, outputTokens: 0, models: {} });
+  usage.calls += 1;
+  usage.inputTokens += Number(inputTokens || 0);
+  usage.outputTokens += Number(outputTokens || 0);
+  usage.models[model] = (usage.models[model] || 0) + 1;
+  if (providerId === "atlassian") usage.hostedUsd = Number(usage.hostedUsd || 0) + hostedCostUsd(model, inputTokens, outputTokens);
+  await write(key, usage);
+}
+
+async function callForgeLlm({ model, system, prompt, schema, maxTokens, timeoutMs }) {
+  const usage = await usageThisMonth();
+  if (Number(usage.hostedUsd || 0) >= hostedBudgetUsd()) {
+    throw new AiUnavailableError("Picolo's included Atlassian AI reached this month's limit. An admin can switch to their own provider key in Admin.");
+  }
+  const { chat } = require("@forge/llm");
+  const limit = timeoutMs || 20000;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Atlassian AI did not answer within ${Math.round(limit / 1000)} seconds.`)), limit);
+  });
+  let response;
+  try {
+    response = await Promise.race([
+      chat({
+        model,
+        messages: [
