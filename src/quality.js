@@ -312,3 +312,66 @@ async function getReleaseReadiness({ projectKey, version }, ctx) {
 
   const graphContext = await deliveryFor(ctx.actor, requirements, issues);
   const linked = (issue) => graphContext.byKey[issue.key] || { pullRequests: [], deployments: [], goals: [] };
+  const allPrs = issues.flatMap((issue) => linked(issue).pullRequests);
+  const openPrOnDone = requirements.filter(
+    (issue) => issue.statusCategory === "done" && linked(issue).pullRequests.some((pr) => ["OPEN", "DRAFT"].includes(pr.status)),
+  );
+  const failedDeploy = issues.filter((issue) => {
+    const latest = [...linked(issue).deployments].sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+    return latest && ["FAILED", "ROLLED_BACK"].includes(latest.state);
+  });
+  const deployments = issues.flatMap((issue) => linked(issue).deployments);
+  const goals = [...new Map(issues.flatMap((issue) => linked(issue).goals).map((goal) => [goal.url || goal.name, goal])).values()];
+
+  const reasons = [];
+  if (blockingBugs.length) reasons.push(`${blockingBugs.length} open bug(s) at Highest, Blocker, or Critical priority`);
+  if (failing.length) reasons.push(`${failing.length} work item(s) with a failing test`);
+  if (failedDeploy.length) reasons.push(`${failedDeploy.length} work item(s) whose latest deployment failed or rolled back`);
+  const risks = [];
+  if (openPrOnDone.length) risks.push(`${openPrOnDone.length} done work item(s) with a pull request still open`);
+  if (untested.length) risks.push(`${untested.length} work item(s) with no test`);
+  if (notRun.length) risks.push(`${notRun.length} work item(s) with tests not run or blocked`);
+  if (openBugs.length - blockingBugs.length > 0) risks.push(`${openBugs.length - blockingBugs.length} other open bug(s)`);
+  if (notDone.length) risks.push(`${notDone.length} work item(s) not done`);
+
+  let verdict = "Ready";
+  if (reasons.length) verdict = "Not ready";
+  else if (risks.length) verdict = "At risk";
+  const summary =
+    verdict === "Ready"
+      ? `Every work item in ${label} is done and has passing tests, with no open bugs.`
+      : `${verdict} for ${label}: ${[...reasons, ...risks].join("; ")}.`;
+
+  const pick = (list) => list.slice(0, 50).map((issue) => ({ key: issue.key, summary: issue.summary, status: issue.status, priority: issue.priority }));
+  const decision = {
+    projectKey: key,
+    version: version || "",
+    scope: label,
+    verdict,
+    summary,
+    counts: {
+      inScope: issues.length,
+      requirements: requirements.length,
+      covered: requirements.length - untested.length,
+      untested: untested.length,
+      failing: failing.length,
+      notRun: notRun.length,
+      openBugs: openBugs.length,
+      blockingBugs: blockingBugs.length,
+      notDone: notDone.length,
+    },
+    lists: {
+      blockingBugs: pick(blockingBugs),
+      failing: pick(failing),
+      untested: pick(untested),
+      openBugs: pick(openBugs),
+      notDone: pick(notDone),
+      openPrOnDone: pick(openPrOnDone),
+      failedDeploy: pick(failedDeploy),
+    },
+    delivery: {
+      available: graphContext.available,
+      note: graphContext.reason || graphContext.errors?.[0] || "",
+      checked: graphContext.checked || 0,
+      pullRequests: {
+        total: allPrs.length,
