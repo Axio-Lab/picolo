@@ -174,3 +174,62 @@ export function AutomatePage() {
       </Card>
 
       <Card>
+        <CardHeader>
+          <CardTitle>Captures</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {captures.length === 0 ? <Empty>No captures yet.</Empty> : null}
+          {captures.map((capture) => (
+            <div key={capture.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
+              <div className="flex flex-col">
+                <span className="text-sm">{capture.note || "Untitled capture"}</span>
+                <span className="text-xs text-muted-foreground">
+                  {when(capture.startedAt)} · {capture.steps} steps · {duration(capture.durationMs)} · {capture.status}
+                </span>
+              </div>
+              {capture.status === "stopped" ? (
+                <RequireCap cap="build">
+                  <Button variant="secondary" disabled={!capture.steps} loading={pendingName === `learn:${capture.id}`} onClick={() => void learn(capture.id)}>
+                    Learn recipe
+                  </Button>
+                </RequireCap>
+              ) : null}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent runs</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {runs.length === 0 ? <Empty>Runs from events, manual starts, and approvals appear here.</Empty> : null}
+          {runs.slice(0, 40).map((item) => (
+            <RunRow key={item.id} run={item} />
+          ))}
+        </CardContent>
+      </Card>
+    </Page>
+  );
+}
+
+function CaptureCard({ projectKey, onStopped, onLearn, learning }: { projectKey: string; onStopped: () => void; onLearn: (id: string) => void; learning: boolean }) {
+  const { pendingName, run } = useAction();
+  const [note, setNote] = useState("");
+  const [active, setActive] = useState<{ session: CaptureSession; steps: CaptureStep[] } | null>(null);
+  const [stopped, setStopped] = useState<CaptureSession | null>(null);
+  const timer = useRef<number>();
+
+  async function poll() {
+    const response = await run<{ session: CaptureSession; steps: CaptureStep[] } | null>("activeCapture", {}, { quiet: true, key: "activeCapture" });
+    if (response.ok) setActive(response.result || null);
+  }
+
+  useEffect(() => {
+    void poll();
+  }, []);
+
+  useEffect(() => {
+    window.clearInterval(timer.current);
+    if (active) timer.current = window.setInterval(() => void poll(), 4000);
