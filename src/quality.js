@@ -375,3 +375,66 @@ async function getReleaseReadiness({ projectKey, version }, ctx) {
       checked: graphContext.checked || 0,
       pullRequests: {
         total: allPrs.length,
+        open: allPrs.filter((pr) => ["OPEN", "DRAFT"].includes(pr.status)).length,
+        merged: allPrs.filter((pr) => pr.status === "MERGED").length,
+      },
+      deployments: {
+        total: deployments.length,
+        successful: deployments.filter((deployment) => deployment.state === "SUCCESSFUL").length,
+        failed: deployments.filter((deployment) => ["FAILED", "ROLLED_BACK"].includes(deployment.state)).length,
+      },
+      byKey: graphContext.byKey,
+    },
+    goals: goals.slice(0, 10),
+    issueKeys: issues.slice(0, 50).map((issue) => issue.key),
+    at: new Date().toISOString(),
+    by: ctx.accountId,
+  };
+  await write(`decision:${key}`, { ...decision, delivery: { ...decision.delivery, byKey: undefined } });
+  await putItem("decision", key, { id: newId("decision"), ...decision, lists: undefined, delivery: undefined });
+  await graph.queueSync("decision", key, {}, ctx.accountId);
+  return decision;
+}
+
+// Requirements first: they decide the verdict, and Teamwork Graph lookups are capped per request.
+async function deliveryFor(actor, requirements, issues) {
+  const ordered = [...new Map([...requirements, ...issues].map((issue) => [issue.key, issue])).values()];
+  try {
+    return await graph.deliveryContext(actor, ordered);
+  } catch (error) {
+    console.warn("teamwork graph lookup skipped", error.message);
+    return { available: false, reason: error.message, byKey: {} };
+  }
+}
+
+async function ciToken({ rotate } = {}) {
+  let token = await getSecret(CI_TOKEN_SECRET);
+  if (!token || rotate) {
+    token = crypto.randomBytes(24).toString("hex");
+    await setSecret(CI_TOKEN_SECRET, token);
+  }
+  return token;
+}
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a || ""));
+  const right = Buffer.from(String(b || ""));
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+// CI posts { projectKey, build, results: [{ testId | title, status, message }] } with header x-picolo-token.
+async function handleCiResults(body, headerToken) {
+  const expected = await getSecret(CI_TOKEN_SECRET);
+  if (!expected || !safeEqual(headerToken, expected)) {
+    const error = new Error("Send the Picolo CI token in the x-picolo-token header.");
+    error.status = 401;
+    throw error;
+  }
+  const key = jira.asProjectKey(body.projectKey);
+  const results = Array.isArray(body.results) ? body.results : [body];
+  if (!results.length || results.length > 500) throw new Error("Send between 1 and 500 results.");
+  const settings = await qualitySettings();
+  const tests = await listTests({ projectKey: key });
+  const byTitle = Object.fromEntries(tests.map((test) => [test.title.toLowerCase(), test]));
+  const outcome = { recorded: 0, defects: [], unmatched: [] };
+  for (const result of results) {
