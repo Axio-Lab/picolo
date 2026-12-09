@@ -264,3 +264,56 @@ function TestRow({ test, projectKey, onChanged }: { test: TestCase; projectKey: 
               ))}
               <Button
                 variant="ghost"
+                loading={pendingName === `delete:${test.id}`}
+                onClick={() => void run("deleteTest", { projectKey, testId: test.id }, { key: `delete:${test.id}`, success: "Test deleted." }).then((response) => response.ok && onChanged())}
+              >
+                Delete
+              </Button>
+            </div>
+          </RequireCap>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CiCard({ projectKey }: { projectKey: string }) {
+  const { pendingName, run } = useAction();
+  const [setup, setSetup] = useState<CiSetup | null>(null);
+
+  const example = setup
+    ? `curl -X POST '${setup.url}' \\
+  -H 'Content-Type: application/json' \\
+  -H 'x-picolo-token: ${setup.token}' \\
+  -d '{"projectKey":"${projectKey || "PROJ"}","build":"$BUILD_NUMBER","results":[{"title":"<saved test title>","status":"passed"}]}'`
+    : "";
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>CI results</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="max-w-prose text-sm text-muted-foreground">
+          Post results from Bitbucket Pipelines, GitHub Actions, or any CI. Picolo matches each result to a saved test by id or exact title, records
+          it, and opens a linked Bug on a new failure.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" loading={pendingName === "getCiSetup"} onClick={() => void run<CiSetup>("getCiSetup", {}).then((response) => response.ok && setSetup(response.result || null))}>
+            Show webhook and token
+          </Button>
+          {setup ? (
+            <Button
+              variant="ghost"
+              loading={pendingName === "rotateCiToken"}
+              onClick={() => void run<CiSetup>("rotateCiToken", {}, { success: "Token rotated. Update your CI secret." }).then((response) => response.ok && setSetup(response.result || null))}
+            >
+              Rotate token
+            </Button>
+          ) : null}
+        </div>
+        {setup ? <pre className="overflow-x-auto rounded-md border border-border p-3 text-xs leading-5">{example}</pre> : null}
+      </CardContent>
+    </Card>
+  );
+}
