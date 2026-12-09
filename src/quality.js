@@ -250,3 +250,65 @@ async function getTraceability({ projectKey, issueKey }, ctx) {
     const linked = tests.filter((test) => test.issueKey === issue.key);
     const runsForIssue = runs.filter((run) => run.issueKey === issue.key);
     const openDefects = [...new Set(runsForIssue.map((run) => run.defectKey).concat(linked.map((test) => test.lastDefectKey)).filter(Boolean))]
+      .map((defectKey) => defectStatus[defectKey])
+      .filter((defect) => defect && defect.statusCategory !== "done");
+    return {
+      key: issue.key,
+      summary: issue.summary,
+      status: issue.status,
+      tests: linked.length,
+      passed: linked.filter((test) => test.lastStatus === "passed").length,
+      failed: linked.filter((test) => test.lastStatus === "failed").length,
+      notRun: linked.filter((test) => test.lastStatus === "not run").length,
+      openDefects: openDefects.map((defect) => ({ key: defect.key, summary: defect.summary, status: defect.status })),
+    };
+  });
+  return {
+    rows,
+    tests: issueKey ? tests : [],
+    runs: issueKey ? issueRuns(runs, issueKey) : runs.slice(0, 50),
+  };
+}
+
+function issueRuns(runs, issueKey) {
+  const key = jira.asIssueKey(issueKey);
+  return runs.filter((run) => run.issueKey === key).slice(0, 100);
+}
+
+async function scopeIssues(actor, projectKey, version) {
+  if (version) {
+    return {
+      label: `fix version ${version}`,
+      issues: await jira.searchIssues(actor, `project = ${projectKey} AND fixVersion = ${jira.jqlString(version)}`, { max: 500 }),
+    };
+  }
+  try {
+    const sprint = await jira.searchIssues(actor, `project = ${projectKey} AND sprint in openSprints()`, { max: 500 });
+    if (sprint.length) return { label: "the open sprint", issues: sprint };
+  } catch (error) {
+    // Projects without a board reject sprint JQL; fall back to recent work.
+  }
+  return {
+    label: "open work and work resolved in the last 14 days",
+    issues: await jira.searchIssues(actor, `project = ${projectKey} AND (statusCategory != Done OR resolved >= -14d)`, { max: 500 }),
+  };
+}
+
+async function getReleaseReadiness({ projectKey, version }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const { label, issues } = await scopeIssues(ctx.actor, key, version);
+  const tests = await listTests({ projectKey: key });
+  const requirements = issues.filter((issue) => !NON_REQUIREMENT_TYPES.test(issue.type));
+  const openBugs = issues.filter((issue) => /^bug$/i.test(issue.type) && issue.statusCategory !== "done");
+  const blockingBugs = openBugs.filter((issue) => BLOCKING_PRIORITY.test(issue.priority));
+  const testsByIssue = {};
+  for (const test of tests) (testsByIssue[test.issueKey] = testsByIssue[test.issueKey] || []).push(test);
+  const untested = requirements.filter((issue) => !(testsByIssue[issue.key] || []).length);
+  const failing = requirements.filter((issue) => (testsByIssue[issue.key] || []).some((test) => test.lastStatus === "failed"));
+  const notRun = requirements.filter((issue) =>
+    (testsByIssue[issue.key] || []).some((test) => ["not run", "blocked"].includes(test.lastStatus)),
+  );
+  const notDone = requirements.filter((issue) => issue.statusCategory !== "done");
+
+  const graphContext = await deliveryFor(ctx.actor, requirements, issues);
+  const linked = (issue) => graphContext.byKey[issue.key] || { pullRequests: [], deployments: [], goals: [] };
