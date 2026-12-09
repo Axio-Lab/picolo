@@ -119,3 +119,64 @@ async function normalizeEvent(event) {
         const before = new Set(String(item.fromString || "").split(/\s+/).filter(Boolean));
         const added = String(item.toString || "").split(/\s+/).filter((label) => label && !before.has(label));
         if (added.length) steps.push({ ...base, action: "addLabels", input: { issueKey: issue.key, labels: added.join(",") } });
+      } else if (!["assignee", "resolution", "Rank", "Workflow", "comment"].includes(item.field)) {
+        steps.push({ ...base, action: "note", input: { field: item.field, from: item.fromString || "", to: item.toString || "" } });
+      }
+    }
+  }
+  if (event.eventType === "avi:jira:assigned:issue") {
+    const to = (event.changelog?.items || []).find((item) => item.field === "assignee")?.to || null;
+    let assignee = to || "unassigned";
+    if (to && to === issue.reporterId) assignee = "reporter";
+    else if (to && to === actor) assignee = "actor";
+    steps.push({ ...base, action: "assignIssue", input: { issueKey: issue.key, assignee }, hints: { accountId: to } });
+  }
+  if (event.eventType === "avi:jira:commented:issue" && event.comment?.id) {
+    try {
+      const comment = await jira.getComment("app", issue.key, event.comment.id);
+      steps.push({
+        ...base,
+        action: "addComment",
+        input: { issueKey: issue.key, body: comment.body, visibility: comment.internal ? "internal" : "public" },
+      });
+    } catch (error) {
+      steps.push({ ...base, action: "note", input: { field: "comment", to: `Comment ${event.comment.id} could not be read: ${error.message}` } });
+    }
+  }
+  return steps;
+}
+
+// ---------- recipes ----------
+
+async function listRecipes({ projectKey }) {
+  return listItems("recipe", jira.asProjectKey(projectKey), { max: 100 });
+}
+
+async function getRecipe(projectKey, recipeId) {
+  const recipe = await getItem("recipe", jira.asProjectKey(projectKey), recipeId);
+  if (!recipe) throw new Error("Recipe not found.");
+  return recipe;
+}
+
+const TEMPLATE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+
+function validateRecipe(raw, projectKey) {
+  const trigger = raw.trigger || {};
+  const recipe = {
+    name: jira.plain(raw.name, 120).trim() || "Untitled recipe",
+    description: jira.plain(raw.description, 1000),
+    trigger: {
+      event: TRIGGERS.includes(trigger.event) ? trigger.event : "manual",
+      issueTypes: (trigger.issueTypes || []).map((type) => jira.plain(type, 60)).filter(Boolean).slice(0, 10),
+      toStatus: jira.plain(trigger.toStatus, 60),
+      commentBy: ["anyone", "reporter"].includes(trigger.commentBy) ? trigger.commentBy : "anyone",
+    },
+    condition: raw.condition?.question ? { question: jira.plain(raw.condition.question, 400) } : null,
+    steps: [],
+    assumptions: (raw.assumptions || []).map((item) => jira.plain(item, 300)).slice(0, 10),
+  };
+  const seen = new Set();
+  for (const step of (raw.steps || []).slice(0, MAX_STEPS)) {
+    if (!ACTIONS[step.action]) throw new Error(`Step "${step.id || step.action}" uses an unknown action.`);
+    const id = String(step.id || `s${recipe.steps.length + 1}`).replace(/[^a-zA-Z0-9_]/g, "") || `s${recipe.steps.length + 1}`;
+    if (seen.has(id)) throw new Error(`Two steps use the id ${id}.`);
