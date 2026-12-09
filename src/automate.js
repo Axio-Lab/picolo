@@ -240,3 +240,64 @@ const RECIPE_SCHEMA = {
             items: { type: "object", properties: { name: { type: "string" }, value: { type: "string" } }, required: ["name", "value"] },
           },
           why: { type: "string" },
+          approval: { type: "boolean" },
+          onlyIf: { type: "string", description: "Optional variable path that must be true, such as steps.check.answer." },
+        },
+        required: ["id", "action", "input", "why", "approval", "onlyIf"],
+      },
+    },
+    assumptions: { type: "array", items: { type: "string" } },
+  },
+  required: ["name", "description", "trigger", "condition", "steps", "assumptions"],
+};
+
+function literalRecipe(session, steps) {
+  const issueKeys = steps.map((step) => step.issueKey).filter(Boolean);
+  const mainKey = issueKeys[0] || "";
+  const executable = steps.filter((step) => ACTIONS[step.action] && step.action !== "createIssue");
+  return {
+    name: session.note || `Replay of capture ${session.id.slice(-6)}`,
+    description: "Replays the recorded actions on the work item you choose. Add a Gemini key in Admin to learn a trigger and adapt replies.",
+    trigger: { event: "manual", issueTypes: [], toStatus: "", commentBy: "anyone" },
+    condition: null,
+    steps: executable.map((step, index) => ({
+      id: `s${index + 1}`,
+      action: step.action,
+      input: Object.fromEntries(
+        Object.entries(step.input || {}).map(([name, value]) => [name, name === "issueKey" && value === mainKey ? "{{issue.key}}" : value]),
+      ),
+      why: `Recorded ${step.action} on ${step.issueKey}.`,
+      approval: false,
+      onlyIf: "",
+    })),
+    assumptions: ["Replays recorded values literally."],
+  };
+}
+
+async function learnRecipe({ projectKey, sessionId }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const { session, steps } = await getCapture({ projectKey: key, sessionId });
+  if (!steps.length) throw new Error("This capture has no recorded actions. Work a ticket in Jira while recording, then stop.");
+  let draft;
+  if (await llm.isConfigured()) {
+    const issueKeys = [...new Set(steps.map((step) => step.issueKey).filter(Boolean))].slice(0, 5);
+    const issues = [];
+    for (const issueKey of issueKeys) {
+      try {
+        issues.push(await issueBrief(ctx.actor, issueKey, 10));
+      } catch (error) {
+        issues.push({ key: issueKey, error: error.message });
+      }
+    }
+    draft = await llm.generate({
+      tier: "deep",
+      timeoutMs: 150000,
+      maxTokens: 8000,
+      system: [
+        "You turn a recorded human workflow in Jira into a reusable automation recipe.",
+        "Generalize: replace the specific work item with {{issue.key}}, the reporter with 'reporter', and use variables",
+        "{{issue.summary}}, {{issue.type}}, {{issue.reporterId}}, {{trigger.actor}}, and {{steps.<stepId>.<field>}} for outputs of earlier steps.",
+        "When the person wrote a comment, do not copy its text for other tickets. Add a draftReply step whose example input is the person's comment,",
+        "then an addComment step whose body is {{steps.<draftStepId>.body}} with the same visibility the person used.",
+        "When the person made a judgement (closing, prioritizing, routing), add a decide or classifyRequest step and gate later steps with onlyIf.",
+        "Pick the trigger event that started the person's work, and restrict issueTypes to the types the person worked on.",
