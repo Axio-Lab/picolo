@@ -543,3 +543,64 @@ async function executeRecipe(job) {
 }
 
 async function finishRun(recipe, run, startedAt, reason) {
+  run.activeMs = Number(run.activeMs || 0) + (Date.now() - startedAt);
+  if (reason) run.reason = reason;
+  if (run.status !== "paused") {
+    run.finishedAt = new Date().toISOString();
+    delete run.pausedAt;
+  }
+  if (run.mode !== "dryRun") {
+    await putItem("run", recipe.projectKey, run, { ttl: { value: 180, unit: "DAYS" } });
+    if (run.status !== "paused") await deleteItem("approval", recipe.projectKey, run.id);
+    const stats = recipe.stats || { runs: 0, completed: 0, failed: 0, paused: 0, skipped: 0, writes: 0, timeSavedMs: 0, aiCalls: 0 };
+    const fresh = await getItem("recipe", recipe.projectKey, recipe.id);
+    if (fresh) {
+      const s = fresh.stats || stats;
+      if (run.status === "completed") {
+        s.runs += 1;
+        s.completed += 1;
+        s.writes += run.steps.filter((step) => step.status === "done" && ACTIONS[step.action].kind === "write").length;
+        if (fresh.baselineMs) s.timeSavedMs += Math.max(0, fresh.baselineMs - run.activeMs);
+      } else if (run.status === "failed") {
+        s.runs += 1;
+        s.failed += 1;
+      } else if (run.status === "skipped") {
+        s.skipped += 1;
+      } else if (run.status === "paused") {
+        s.paused += 1;
+      }
+      s.lastRunAt = new Date().toISOString();
+      fresh.stats = s;
+      await putItem("recipe", recipe.projectKey, fresh);
+      if (["completed", "failed"].includes(run.status)) await graph.queueSync("playbook", recipe.projectKey, { recipeId: recipe.id });
+    }
+  }
+  return run;
+}
+
+async function runRecipe({ projectKey, recipeId, issueKey }, ctx) {
+  const recipe = await getRecipe(projectKey, recipeId);
+  const key = issueKey ? jira.asIssueKey(issueKey) : "";
+  if (recipe.steps.some((step) => JSON.stringify(step.input).includes("{{issue.")) && !key) {
+    throw new Error("Choose the work item this recipe should run on.");
+  }
+  if (key) await jira.getIssue(ctx.actor, key, { comments: 0 });
+  return startJob(
+    "recipe",
+    { projectKey: recipe.projectKey, recipeId: recipe.id, issueKey: key, triggerActor: ctx.accountId, eventType: "manual", mode: "run" },
+    ctx.accountId,
+    { concurrencyKey: `${recipe.id}:${key}` },
+  );
+}
+
+async function backtestRecipe({ projectKey, recipeId, sample }, ctx) {
+  const recipe = await getRecipe(projectKey, recipeId);
+  return startJob("backtest", { projectKey: recipe.projectKey, recipeId: recipe.id, sample: Math.min(Number(sample) || 3, 5) }, ctx.accountId);
+}
+
+async function executeBacktest(job) {
+  const { projectKey, recipeId, sample } = job.input;
+  const recipe = await getRecipe(projectKey, recipeId);
+  const types = recipe.trigger.issueTypes.length ? ` AND issuetype in (${recipe.trigger.issueTypes.map(jira.jqlString).join(",")})` : "";
+  const issues = await jira.searchIssues(job.accountId, `project = ${recipe.projectKey}${types} ORDER BY created DESC`, { max: sample });
+  const previews = [];
