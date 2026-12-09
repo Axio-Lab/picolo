@@ -98,3 +98,53 @@ export function HomePage() {
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-3">
                   <Badge tone={tone[decision.verdict]}>{decision.verdict}</Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {decision.scope} · {when(decision.at)}
+                  </span>
+                </div>
+                <p className="max-w-prose text-sm">{decision.summary}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Stat label="Work items in scope" value={decision.counts.requirements} />
+                <Stat label="With tests" value={`${decision.counts.covered}/${decision.counts.requirements}`} />
+                <Stat label="Failing" value={decision.counts.failing} />
+                <Stat label="Open bugs" value={decision.counts.openBugs} hint={`${decision.counts.blockingBugs} blocking`} />
+              </div>
+              {decision.delivery ? (
+                <div className="flex flex-col gap-2 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-sm font-medium">From Teamwork Graph</span>
+                    <span className="text-xs text-muted-foreground">
+                      {decision.delivery.available
+                        ? `Pull requests, deployments, and goals linked to ${decision.delivery.checked} work items`
+                        : decision.delivery.note}
+                    </span>
+                  </div>
+                  {decision.delivery.available ? (
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                      <Stat label="Pull requests" value={decision.delivery.pullRequests.total} hint={`${decision.delivery.pullRequests.open} open`} />
+                      <Stat label="Merged" value={decision.delivery.pullRequests.merged} />
+                      <Stat
+                        label="Deployments"
+                        value={decision.delivery.deployments.total}
+                        hint={`${decision.delivery.deployments.failed} failed or rolled back`}
+                      />
+                      <Stat label="Goals moved" value={decision.goals?.length || 0} />
+                    </div>
+                  ) : null}
+                  {decision.goals?.length ? (
+                    <p className="text-xs text-muted-foreground">
+                      Goals:{" "}
+                      {decision.goals.map((goal, index) => (
+                        <span key={goal.url || goal.name}>
+                          {index ? ", " : ""}
+                          {goal.url ? (
+                            <a className="underline underline-offset-2" href={goal.url} target="_blank" rel="noreferrer">
+                              {goal.name}
+                            </a>
+                          ) : (
+                            goal.name
+                          )}
+                        </span>
+                      ))}
+                    </p>
