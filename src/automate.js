@@ -604,3 +604,63 @@ async function executeBacktest(job) {
   const types = recipe.trigger.issueTypes.length ? ` AND issuetype in (${recipe.trigger.issueTypes.map(jira.jqlString).join(",")})` : "";
   const issues = await jira.searchIssues(job.accountId, `project = ${recipe.projectKey}${types} ORDER BY created DESC`, { max: sample });
   const previews = [];
+  for (const issue of issues) {
+    try {
+      const run = await executeRecipe({
+        accountId: job.accountId,
+        input: { projectKey, recipeId, issueKey: issue.key, triggerActor: job.accountId, eventType: "backtest", mode: "dryRun" },
+      });
+      previews.push({ issueKey: issue.key, summary: issue.summary, status: run.status, reason: run.reason || run.error || "", steps: run.steps });
+    } catch (error) {
+      previews.push({ issueKey: issue.key, summary: issue.summary, status: "failed", reason: error.message, steps: [] });
+    }
+  }
+  return { recipeId, matched: issues.length, previews };
+}
+
+async function listRuns({ projectKey, recipeId }) {
+  const runs = await listItems("run", jira.asProjectKey(projectKey), { max: 200 });
+  return recipeId ? runs.filter((run) => run.recipeId === recipeId) : runs;
+}
+
+async function listApprovals({ projectKey }) {
+  return listItems("approval", jira.asProjectKey(projectKey), { max: 100 });
+}
+
+async function decideApproval({ projectKey, runId, approve }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const approval = await getItem("approval", key, runId);
+  if (!approval) throw new Error("That approval is no longer waiting.");
+  if (!approve) {
+    const run = await getItem("run", key, runId);
+    await deleteItem("approval", key, runId);
+    if (run) {
+      run.status = "rejected";
+      run.finishedAt = new Date().toISOString();
+      run.rejectedBy = ctx.accountId;
+      await putItem("run", key, run, { ttl: { value: 180, unit: "DAYS" } });
+    }
+    return { runId, status: "rejected" };
+  }
+  await deleteItem("approval", key, runId);
+  return startJob(
+    "recipe",
+    { projectKey: key, recipeId: approval.recipeId, issueKey: approval.issueKey, resumeRunId: runId, approvedStepId: approval.stepId, approvedBy: ctx.accountId },
+    ctx.accountId,
+  );
+}
+
+// ---------- event entry ----------
+
+function matchesTrigger(trigger, event, issue) {
+  const types = (trigger.issueTypes || []).map((type) => type.toLowerCase());
+  if (types.length && !types.includes(String(issue.type).toLowerCase())) return false;
+  switch (trigger.event) {
+    case "issue_created":
+      return event.eventType === "avi:jira:created:issue";
+    case "issue_assigned":
+      return event.eventType === "avi:jira:assigned:issue";
+    case "issue_commented":
+      if (event.eventType !== "avi:jira:commented:issue") return false;
+      return trigger.commentBy !== "reporter" || event.atlassianId === issue.reporterId;
+    case "status_changed": {
