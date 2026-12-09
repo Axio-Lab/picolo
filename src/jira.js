@@ -394,3 +394,59 @@ async function requestComment(actor, issueKey, text, isPublic) {
 async function devPullRequests(actor, issueKey) {
   const issue = await call(actor, route`/rest/api/3/issue/${asIssueKey(issueKey)}?fields=summary`);
   try {
+    const body = await call(
+      actor,
+      route`/rest/dev-status/1.0/issue/detail?issueId=${issue.id}&applicationType=bitbucket&dataType=pullrequest`,
+    );
+    return (body.detail || []).flatMap((detail) =>
+      (detail.pullRequests || []).map((pull) => ({
+        title: pull.name || "Pull request",
+        url: pull.url || "",
+        status: pull.status || "",
+        author: pull.author?.name || "",
+      })),
+    );
+  } catch (error) {
+    return [];
+  }
+}
+
+async function siteUrl(actor) {
+  const body = await call(actor, route`/rest/api/3/serverInfo`);
+  return body.baseUrl || "";
+}
+
+module.exports = {
+  JiraError,
+  call,
+  adf,
+  flatten,
+  plain,
+  jqlString,
+  asProjectKey,
+  asIssueKey,
+  listProjects,
+  currentUser,
+  searchIssues,
+  countIssues,
+  getIssue,
+  createIssue,
+  updateIssue,
+  addComment,
+  getComment,
+  listTransitions,
+  transitionIssue,
+  assignIssue,
+  linkIssues,
+  projectVersions,
+  priorities,
+  remoteLinks,
+  searchUsers,
+  usersByIds,
+  hasPermission,
+  serviceDesks,
+  isServiceProject,
+  requestComment,
+  devPullRequests,
+  siteUrl,
+};
