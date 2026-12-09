@@ -115,3 +115,62 @@ export function AutomatePage() {
       <Card>
         <CardHeader>
           <CardTitle>{`Waiting for approval (${approvals.length})`}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {approvals.length === 0 ? <Empty>Steps that need a person appear here before Picolo runs them.</Empty> : null}
+          {approvals.map((approval) => (
+            <div key={approval.id} className="flex flex-col gap-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium">{approval.recipeName}</span>
+                <IssueLink issueKey={approval.issueKey} />
+                <span className="text-xs text-muted-foreground">{when(approval.at)}</span>
+              </div>
+              <p className="text-sm">
+                Wants to run <span className="font-medium">{approval.action}</span>
+                {approval.why ? ` because ${approval.why}` : ""}
+              </p>
+              <dl className="grid gap-1 rounded-md border border-border p-3 text-sm">
+                {Object.entries(approval.input).map(([name, input]) => (
+                  <div key={name} className="flex gap-2">
+                    <dt className="w-28 shrink-0 text-muted-foreground">{name}</dt>
+                    <dd className="whitespace-pre-wrap break-words">{value(input)}</dd>
+                  </div>
+                ))}
+              </dl>
+              <RequireCap cap="write">
+                <div className="flex gap-2">
+                  <Button
+                    loading={pendingName === `approve:${approval.id}`}
+                    onClick={() =>
+                      void run("decideApproval", { projectKey, runId: approval.runId, approve: true }, { key: `approve:${approval.id}`, job: true, success: "Approved. Picolo continued the run." }).then(() => refresh())
+                    }
+                  >
+                    Approve and continue
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    loading={pendingName === `reject:${approval.id}`}
+                    onClick={() => void run("decideApproval", { projectKey, runId: approval.runId, approve: false }, { key: `reject:${approval.id}`, success: "Rejected." }).then(() => refresh())}
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </RequireCap>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{`Recipes (${recipes.length})`}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {recipes.length === 0 ? <Empty>Record a capture, then learn a recipe from it.</Empty> : null}
+          {recipes.map((recipe) => (
+            <RecipeRow key={recipe.id} recipe={recipe} projectKey={projectKey} onEdit={() => setEditing(recipe)} onChanged={() => void refresh()} />
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
