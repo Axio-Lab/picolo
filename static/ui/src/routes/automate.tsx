@@ -57,3 +57,61 @@ export function AutomatePage() {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [editing, setEditing] = useState<Recipe | null>(null);
+
+  async function refresh() {
+    if (!projectKey) return;
+    const [captureResponse, recipeResponse, approvalResponse, runResponse] = await Promise.all([
+      run<CaptureSession[]>("listCaptures", { projectKey }, { quiet: true, key: "listCaptures" }),
+      run<Recipe[]>("listRecipes", { projectKey }, { quiet: true, key: "listRecipes" }),
+      run<Approval[]>("listApprovals", { projectKey }, { quiet: true, key: "listApprovals" }),
+      run<Run[]>("listRuns", { projectKey }, { quiet: true, key: "listRuns" }),
+    ]);
+    if (captureResponse.ok) setCaptures(captureResponse.result || []);
+    if (recipeResponse.ok) setRecipes(recipeResponse.result || []);
+    if (approvalResponse.ok) setApprovals(approvalResponse.result || []);
+    if (runResponse.ok) setRuns(runResponse.result || []);
+  }
+
+  useEffect(() => {
+    void run<CatalogAction[]>("listActions", {}, { quiet: true }).then((response) => {
+      if (response.ok) setCatalog(response.result || []);
+      setCatalogLoading(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    setEditing(null);
+    void refresh();
+  }, [projectKey]);
+
+  async function learn(sessionId: string) {
+    const response = await run<Recipe>("learnRecipe", { projectKey, sessionId }, { job: true, key: `learn:${sessionId}`, success: "Recipe drafted. Review it before saving." });
+    if (response.ok && response.result) setEditing(response.result);
+  }
+
+  return (
+    <Page
+      title="Automate"
+      description="Record how you handle a ticket in Jira. Picolo learns the steps, you review them, and once published Picolo does the work on every matching ticket."
+    >
+      <RequireCap cap="build" fallback={<Notice>Your role can run published recipes and approve steps. Recording and publishing need the automation builder role.</Notice>}>
+        <CaptureCard projectKey={projectKey} onStopped={() => void refresh()} onLearn={(id) => void learn(id)} learning={pendingName.startsWith("learn:")} />
+      </RequireCap>
+
+      {editing ? (
+        <RecipeEditor
+          recipe={editing}
+          catalog={catalog}
+          catalogLoading={catalogLoading}
+          projectKey={projectKey}
+          onCancel={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            void refresh();
+          }}
+        />
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{`Waiting for approval (${approvals.length})`}</CardTitle>
