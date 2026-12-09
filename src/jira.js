@@ -337,3 +337,60 @@ async function remoteLinks(actor, issueKey) {
 async function searchUsers(actor, query) {
   const body = await call(actor, route`/rest/api/3/user/search?query=${String(query || "")}&maxResults=20`);
   return (Array.isArray(body) ? body : [])
+    .filter((user) => user.accountType === "atlassian")
+    .map((user) => ({ accountId: user.accountId, displayName: user.displayName }));
+}
+
+async function usersByIds(actor, accountIds) {
+  const ids = [...new Set(accountIds.filter(Boolean))].slice(0, 90);
+  if (!ids.length) return [];
+  const params = new URLSearchParams({ maxResults: "100" });
+  for (const id of ids) params.append("accountId", id);
+  const body = await call(actor, route`/rest/api/3/user/bulk?${params}`);
+  return (body.values || []).map((user) => ({ accountId: user.accountId, displayName: user.displayName }));
+}
+
+async function hasPermission(actor, permission, projectKey) {
+  const body = projectKey
+    ? await call(actor, route`/rest/api/3/mypermissions?projectKey=${asProjectKey(projectKey)}&permissions=${permission}`)
+    : await call(actor, route`/rest/api/3/mypermissions?permissions=${permission}`);
+  return Boolean(body.permissions?.[permission]?.havePermission);
+}
+
+async function serviceDesks(actor) {
+  const desks = [];
+  let start = 0;
+  for (let page = 0; page < 10; page += 1) {
+    const body = await call(actor, route`/rest/servicedeskapi/servicedesk?start=${start}&limit=50`);
+    for (const desk of body.values || []) {
+      desks.push({ id: desk.id, projectKey: desk.projectKey, projectName: desk.projectName });
+    }
+    if (body.isLastPage || !(body.values || []).length) break;
+    start += (body.values || []).length;
+  }
+  return desks;
+}
+
+async function isServiceProject(actor, issueKey) {
+  const key = asIssueKey(issueKey);
+  try {
+    await call(actor, route`/rest/servicedeskapi/request/${key}`);
+    return true;
+  } catch (error) {
+    if (error.status === 404 || error.status === 400) return false;
+    throw error;
+  }
+}
+
+async function requestComment(actor, issueKey, text, isPublic) {
+  const key = asIssueKey(issueKey);
+  const body = await call(actor, route`/rest/servicedeskapi/request/${key}/comment`, {
+    method: "POST",
+    body: { body: plain(text, 30000), public: Boolean(isPublic) },
+  });
+  return { key, commentId: body.id, public: Boolean(isPublic) };
+}
+
+async function devPullRequests(actor, issueKey) {
+  const issue = await call(actor, route`/rest/api/3/issue/${asIssueKey(issueKey)}?fields=summary`);
+  try {
