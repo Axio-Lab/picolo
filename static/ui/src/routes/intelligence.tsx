@@ -118,3 +118,62 @@ export function IntelligencePage() {
                         Confirm
                       </Button>
                       <Button variant="secondary" onClick={() => setProposal(null)}>
+                        Dismiss
+                      </Button>
+                    </div>
+                  </RequireCap>
+                </div>
+              ) : null}
+              {done ? <p className="text-sm">{done}</p> : null}
+              {answer.followUps.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {answer.followUps.map((followUp) => (
+                    <Button key={followUp} variant="ghost" disabled={pendingName === "askContext"} onClick={() => void ask(followUp)}>
+                      {followUp}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+      <DraftCard />
+    </Page>
+  );
+}
+
+function DraftCard() {
+  const { projectKey, issueKey } = usePicolo();
+  const { pendingName, run } = useAction();
+  const [kind, setKind] = useState("story");
+  const [target, setTarget] = useState(issueKey);
+  const [version, setVersion] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [issueType, setIssueType] = useState("Story");
+  const [created, setCreated] = useState("");
+
+  useEffect(() => setTarget(issueKey), [issueKey]);
+  useEffect(() => setIssueType(kind === "bugReport" ? "Bug" : "Story"), [kind]);
+
+  async function generate() {
+    setCreated("");
+    const response = await run<Draft>("draftContent", { projectKey, issueKey: target, kind, prompt, version }, { job: true, key: "draftContent" });
+    if (response.ok && response.result) setDraft(response.result);
+  }
+
+  async function createItem() {
+    if (!draft) return;
+    const response = await run<{ key: string }>(
+      "executeProposal",
+      { action: "createIssue", input: { projectKey, issueType, summary: draft.title, description: draft.body } },
+      { key: "create", success: "Work item created." },
+    );
+    if (response.ok && response.result) setCreated(response.result.key);
+  }
+
+  async function comment() {
+    if (!draft || !target) return;
+    const response = await run("executeProposal", { action: "addComment", input: { issueKey: target, body: draft.body, visibility: "internal" } }, { key: "comment", success: `Comment added to ${target}.` });
+    if (response.ok) setCreated(target);
