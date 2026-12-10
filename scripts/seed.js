@@ -373,3 +373,66 @@ async function seedSoftware(me) {
     }
     const fields = {
       project: { key: project.key },
+      issuetype: { name: item.type },
+      summary: item.summary,
+      description: doc(item.description),
+      priority: { name: item.priority },
+      labels: [SEED_LABEL],
+    };
+    if (item.release) fields.fixVersions = [{ id: version.id }];
+    if (item.assignMe) fields.assignee = { accountId: me.accountId };
+    const created = await api("/rest/api/3/issue", { method: "POST", body: { fields } });
+    keys[item.ref] = created.key;
+    console.log(`  ${created.key}  ${item.type}  ${item.summary}`);
+    if (item.status !== "To Do") await transitionTo(created.key, item.status);
+  }
+
+  if (!Object.keys(seeded).length) {
+    for (const link of LINKS) {
+      // Same convention as jira.linkIssues in the app: inwardIssue is the source ("from blocks to").
+      await api("/rest/api/3/issueLink", {
+        method: "POST",
+        body: { type: { name: link.type }, inwardIssue: { key: keys[link.from] }, outwardIssue: { key: keys[link.to] } },
+      });
+      const target = await api(`/rest/api/3/issue/${keys[link.to]}?fields=issuelinks`);
+      const stored = target.fields.issuelinks.find((item) => item.type.name === link.type);
+      const reads = stored?.inwardIssue
+        ? `${keys[link.to]} ${stored.type.inward} ${stored.inwardIssue.key}`
+        : `${keys[link.to]} ${stored?.type.outward} ${stored?.outwardIssue?.key}`;
+      const expected = stored?.inwardIssue?.key === keys[link.from];
+      console.log(`  Link check: Jira reads "${reads}". ${expected ? "Direction is as intended." : "Direction is REVERSED; jira.linkIssues needs swapping."}`);
+    }
+  }
+
+  const boards = await api(`/rest/agile/1.0/board?projectKeyOrId=${project.key}&type=scrum`);
+  const board = boards.values?.[0];
+  if (!board) {
+    console.warn("No Scrum board found for the project, so no sprint was created.");
+    return keys;
+  }
+  const sprints = await api(`/rest/agile/1.0/board/${board.id}/sprint?state=active,future`);
+  let sprint = sprints.values?.find((item) => item.state === "active") || sprints.values?.[0];
+  if (!sprint) {
+    sprint = await api("/rest/agile/1.0/sprint", {
+      method: "POST",
+      body: { name: `${project.key} Sprint 1`, originBoardId: board.id, goal: `Release ${RELEASE} checkout improvements` },
+    });
+    console.log(`Created sprint ${sprint.name}.`);
+  }
+  const sprintKeys = WORK.filter((item) => item.sprint).map((item) => keys[item.ref]).filter(Boolean);
+  await api(`/rest/agile/1.0/sprint/${sprint.id}/issue`, { method: "POST", body: { issues: sprintKeys } });
+  if (sprint.state !== "active") {
+    await api(`/rest/agile/1.0/sprint/${sprint.id}`, {
+      method: "POST",
+      body: { state: "active", startDate: new Date().toISOString(), endDate: new Date(Date.now() + 14 * 86400000).toISOString() },
+    });
+    console.log(`Started ${sprint.name} with ${sprintKeys.length} work items.`);
+  }
+  return keys;
+}
+
+async function seedService(me) {
+  let desks = [];
+  try {
+    desks = (await api("/rest/servicedeskapi/servicedesk")).values || [];
+  } catch (error) {
