@@ -299,3 +299,64 @@ export function AdminPage() {
 
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+          <CardTitle>Connected products</CardTitle>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" loading={pendingName === "syncGraph"} onClick={() => void syncGraph()}>
+              Sync Teamwork Graph
+            </Button>
+            <Button variant="secondary" loading={pendingName === "productStatus"} onClick={() => void checkProducts()}>
+              Check again
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {graphNote ? <p className="text-sm text-muted-foreground">{graphNote}</p> : null}
+          {checksState === "loading" ? <Loading>Checking Jira, Jira Service Management, AI, Teamwork Graph, Loom, and CI</Loading> : null}
+          {checksState === "error" ? <p className="text-sm text-destructive">{checksError}</p> : null}
+          {checksState === "ready" && checks.length === 0 ? <Empty>Nothing reported a connection status.</Empty> : null}
+          {checks.map((check) => (
+            <div key={check.name} className="flex flex-wrap items-start gap-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
+              <Badge tone={check.ok ? "success" : "warning"}>{check.ok ? "OK" : "Action needed"}</Badge>
+              <span className="text-sm font-medium">{check.name}</span>
+              <span className="text-sm text-muted-foreground">{check.detail}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+          <CardTitle>Audit log</CardTitle>
+          <Button variant="secondary" loading={pendingName === "getAudit"} onClick={() => void loadAudit(0, [""])}>
+            Refresh
+          </Button>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {auditState === "loading" ? <Loading>Loading the audit log…</Loading> : null}
+          {auditState === "error" ? <p className="text-sm text-destructive">{auditError}</p> : null}
+          {auditState === "ready" && audit.length === 0 ? (
+            <Empty>Every change Picolo makes, and every denied attempt, is recorded here for a year.</Empty>
+          ) : null}
+          {audit.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="text-xs text-muted-foreground">
+                  <tr>
+                    <th className="py-2 font-normal">When</th>
+                    <th className="py-2 font-normal">Action</th>
+                    <th className="py-2 font-normal">Target</th>
+                    <th className="py-2 font-normal">From</th>
+                    <th className="py-2 font-normal">Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {audit.map((entry) => (
+                    <tr key={entry.id} className="border-t border-border align-top">
+                      <td className="whitespace-nowrap py-2 pr-3">{when(entry.at)}</td>
+                      <td className="py-2 pr-3">{entry.action}</td>
+                      <td className="py-2 pr-3">{entry.target}</td>
+                      <td className="py-2 pr-3">{entry.source}</td>
+                      <td className="py-2">{entry.allowed ? "OK" : <span className="text-destructive">{entry.reason || "Denied"}</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
