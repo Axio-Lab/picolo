@@ -58,3 +58,63 @@ function KeyStatus({ settings, sessionConfigured, error }: { settings: Settings 
   if (!known) return <Loading>Checking the saved key…</Loading>;
   return (
     <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2 text-sm">
+        <Badge tone={connected ? "success" : "warning"}>{connected ? "Connected" : "Not connected"}</Badge>
+        {settings?.ai.keyHint ? <span className="text-muted-foreground">{`Key ending ${settings.ai.keyHint}, saved ${when(settings.ai.setAt)}`}</span> : null}
+      </div>
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
+export function AdminPage() {
+  const { can, refreshSession, session } = usePicolo();
+  const { pendingName, run } = useAction();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settingsState, setSettingsState] = useState<LoadState>("loading");
+  const [settingsError, setSettingsError] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [checks, setChecks] = useState<Check[]>([]);
+  const [checksState, setChecksState] = useState<LoadState>("loading");
+  const [checksError, setChecksError] = useState("");
+  const [graphNote, setGraphNote] = useState("");
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [auditState, setAuditState] = useState<LoadState>("loading");
+  const [auditError, setAuditError] = useState("");
+  // Cursors that lead to each page already visited, so Previous can return exactly.
+  const [auditCursors, setAuditCursors] = useState<string[]>([""]);
+  const [auditPage, setAuditPage] = useState(0);
+  const [auditMore, setAuditMore] = useState(false);
+
+  async function loadAudit(pageIndex: number, cursors: string[]) {
+    if (pageIndex === 0 && cursors.length <= 1) setAuditState("loading");
+    const response = await run<AuditPage>("getAudit", { cursor: cursors[pageIndex] || "" }, { quiet: true, key: "getAudit" });
+    if (!response.ok || !response.result) {
+      setAuditState("error");
+      setAuditError(response.error || "Picolo could not read the audit log.");
+      return;
+    }
+    const next = [...cursors];
+    if (response.result.nextCursor) next[pageIndex + 1] = response.result.nextCursor;
+    setAudit(response.result.items || []);
+    setAuditCursors(next);
+    setAuditPage(pageIndex);
+    setAuditMore(Boolean(response.result.nextCursor));
+    setAuditError("");
+    setAuditState("ready");
+  }
+
+  async function loadSettings() {
+    const response = await run<Settings>("getSettings", {}, { quiet: true, key: "getSettings" });
+    if (response.ok && response.result) {
+      setSettings(response.result);
+      setSettingsError("");
+      setSettingsState("ready");
+      return;
+    }
+    setSettingsState("error");
+    setSettingsError(response.error || "Picolo could not read the saved key.");
+  }
+
+  async function loadRoles() {
