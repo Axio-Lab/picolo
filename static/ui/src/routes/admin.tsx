@@ -420,3 +420,63 @@ function RolesCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <p className="max-w-prose text-sm text-muted-foreground">
+          Roles decide what people can do in Picolo. 
+        </p>
+        {settings ? (
+          <div className="w-72">
+            <Dropdown label="Everyone else" value={settings.roles.defaultRole} onChange={onSaveDefault} options={roleOptions} />
+          </div>
+        ) : (
+          <Loading>Loading roles…</Loading>
+        )}
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void search();
+          }}
+        >
+          <div className="w-72">
+            <Field label="Find a person" htmlFor="user-search">
+              <Input id="user-search" value={query} placeholder="Name or email" onChange={(event) => setQuery(event.target.value)} />
+            </Field>
+          </div>
+          <Button type="submit" variant="secondary" disabled={query.trim().length < 2} loading={pendingName === "searchUsers"}>
+            Search
+          </Button>
+        </form>
+        {users.length ? (
+          <div className="flex flex-wrap gap-2">
+            {users.map((user) => (
+              <Button key={user.accountId} variant={chosen?.accountId === user.accountId ? "default" : "ghost"} onClick={() => setChosen(user)}>
+                {user.displayName}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {chosen ? (
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-72">
+              <Dropdown label={`Role for ${chosen.displayName}`} value={role} onChange={setRole} options={roleOptions} />
+            </div>
+            <Button loading={pendingName === `role:${chosen.accountId}`} onClick={() => void assign(chosen.accountId, role)}>
+              Assign
+            </Button>
+          </div>
+        ) : null}
+        {assignments.length ? (
+          <div className="flex flex-col gap-2">
+            {assignments.map((item) => (
+              <div key={item.accountId} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+                <span className="text-sm">{item.displayName}</span>
+                <div className="w-56">
+                  <Dropdown value={item.role} onChange={(value) => void assign(item.accountId, value)} options={roleOptions} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
