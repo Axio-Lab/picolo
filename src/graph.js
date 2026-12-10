@@ -239,3 +239,63 @@ function playbookText(recipe, sourceKeys) {
   if (trigger.event === "status_changed" && trigger.toStatus) when = `when a work item moves to ${trigger.toStatus}`;
   if (trigger.event === "issue_commented" && trigger.commentBy === "reporter") when = "when the reporter comments on a work item";
   if (trigger.issueTypes?.length) when += ` (${trigger.issueTypes.join(", ")})`;
+  const stats = recipe.stats || {};
+  const hours = Math.round(((stats.timeSavedMs || 0) / 3600000) * 10) / 10;
+  const lines = [
+    `Picolo playbook for ${recipe.projectKey}: ${recipe.name}`,
+    recipe.status === "published"
+      ? "Status: published. Picolo runs this on its own when the trigger matches, as the person who published it."
+      : `Status: ${recipe.status}. Picolo does not run it until it is published.`,
+    recipe.description ? `What it does: ${recipe.description}` : "",
+    `Runs ${when}.`,
+    recipe.condition?.question ? `Only when: ${recipe.condition.question}` : "",
+    "Steps:",
+    ...(recipe.steps || []).map(
+      (step, index) =>
+        `${index + 1}. ${step.action}. ${step.approval ? "A person approves this step before it runs." : "Runs without asking a person."}${step.why ? ` Learned from: ${step.why}` : ""}`,
+    ),
+    sourceKeys.length ? `Learned from a recording of real work on ${sourceKeys.join(", ")}.` : "",
+    `Results: ${stats.runs || 0} runs, ${stats.completed || 0} completed, ${stats.writes || 0} changes made, about ${hours} hours saved.`,
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+async function playbookObject(recipe, site, audience) {
+  const steps = recipe.sessionId ? await listItems("capstep", recipe.sessionId, { max: 200 }) : [];
+  const sourceKeys = [...new Set(steps.map((step) => step.issueKey).filter(Boolean))].slice(0, 10);
+  return documentObject({
+    id: `picolo-playbook-${recipe.id}`,
+    title: `${recipe.projectKey} playbook: ${recipe.name}`,
+    text: playbookText(recipe, sourceKeys),
+    url: await appLink(site, "/automate"),
+    createdAt: recipe.createdAt,
+    updatedAt: recipe.updatedAt || recipe.publishedAt,
+    issueKeys: sourceKeys,
+    audience,
+    labels: ["picolo", "playbook", recipe.status],
+  });
+}
+
+function testPlanText(issueKey, summary, tests) {
+  const count = (status) => tests.filter((test) => test.lastStatus === status).length;
+  return [
+    `Picolo test plan for ${issueKey}${summary ? `: ${summary}` : ""}`,
+    `${tests.length} tests. ${count("passed")} passed, ${count("failed")} failed, ${count("blocked")} blocked, ${count("not run")} not run.`,
+    ...tests.map((test) =>
+      [
+        `[${test.lastStatus}] ${test.title} (${test.kind}, ${test.priority} priority)`,
+        test.preconditions ? `  Preconditions: ${test.preconditions}` : "",
+        `  Steps: ${test.steps.join(" / ")}`,
+        `  Expected: ${test.expected}`,
+        test.lastDefectKey ? `  Defect: ${test.lastDefectKey}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    ),
+  ].join("\n");
+}
+
+async function testPlanObject(projectKey, issueKey, tests, site, audience) {
+  let summary = "";
+  try {
+    summary = (await jira.searchIssues("app", `key = ${issueKey}`, { fields: ["summary"], max: 1 }))[0]?.summary || "";
