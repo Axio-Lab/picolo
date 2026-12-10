@@ -112,3 +112,60 @@ const ACTIONS = {
       if (context?.pullRequests.length) return context.pullRequests;
       return jira.devPullRequests(ctx.actor, input.issueKey);
     },
+  },
+  getDeliveryContext: {
+    kind: "read",
+    description: "Pull requests, deployments, and goals linked to a work item in Teamwork Graph.",
+    inputs: { issueKey: "Work item key" },
+    run: async (input, ctx) => {
+      const context = await deliveryOf(ctx.actor, input.issueKey);
+      if (!context) return { issueKey: jira.asIssueKey(input.issueKey), note: "Teamwork Graph had nothing linked to this work item." };
+      return { issueKey: jira.asIssueKey(input.issueKey), ...context };
+    },
+  },
+  getLinkedLoom: {
+    kind: "read",
+    description: "Loom walkthroughs linked on a work item.",
+    inputs: { issueKey: "Work item key" },
+    run: async (input, ctx) => (await jira.remoteLinks(ctx.actor, input.issueKey)).filter((link) => /loom\.com/i.test(link.url)),
+  },
+
+  classifyRequest: {
+    kind: "ai",
+    description: "Classify a work item or service request into a category and suggest a priority.",
+    inputs: { issueKey: "Work item key", categories: "Comma-separated categories to choose from" },
+    run: async (input, ctx) => {
+      const categories = list(input.categories);
+      const brief = await issueBrief(ctx.actor, input.issueKey, 3);
+      return llm.generate({
+        tier: "fast",
+        timeoutMs: ctx.aiBudgetMs || 40000,
+        system: "You triage incoming work for a team. Pick the single best category and a priority the evidence supports.",
+        prompt: [
+          categories.length ? `Choose a category from: ${categories.join(", ")}.` : "Name the category in two or three words.",
+          llm.data("work item", brief),
+        ].join("\n\n"),
+        schema: {
+          type: "object",
+          properties: {
+            category: categories.length ? { type: "string", enum: categories } : { type: "string" },
+            priority: { type: "string", enum: ["Highest", "High", "Medium", "Low", "Lowest"] },
+            confidence: { type: "number" },
+            reason: { type: "string" },
+          },
+          required: ["category", "priority", "confidence", "reason"],
+        },
+      });
+    },
+  },
+  decide: {
+    kind: "ai",
+    description: "Answer a yes or no question about a work item, with the reason. Use as a condition.",
+    inputs: { issueKey: "Work item key", question: "Yes or no question" },
+    run: async (input, ctx) =>
+      llm.generate({
+        tier: "fast",
+        timeoutMs: ctx.aiBudgetMs || 40000,
+        system: "Answer the question about the work item with yes or no. Say no when the data does not clearly support yes.",
+        prompt: [`Question: ${jira.plain(input.question, 500)}`, llm.data("work item", await issueBrief(ctx.actor, input.issueKey, 5))].join("\n\n"),
+        schema: {
