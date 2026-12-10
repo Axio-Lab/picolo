@@ -189,3 +189,67 @@ async function executeAgent(job) {
     const record = { thought: step.thought, action: step.action.name, input: parseInput(step.action.input) };
     run.turns.push(record);
     if (!agent.tools.includes(record.action) || !ACTIONS[record.action]) {
+      record.error = `${record.action} is not one of this agent's tools.`;
+      continue;
+    }
+    if (ACTIONS[record.action].kind === "write" && agent.writePolicy !== "auto") {
+      record.result = "Proposed. Waiting for the person to approve.";
+      run.proposals.push({ id: `p${run.proposals.length + 1}`, action: record.action, input: record.input, reason: step.thought, status: "proposed" });
+      continue;
+    }
+    try {
+      const result = await runCatalogAction(record.action, record.input, ctx);
+      record.result = shrink(result);
+      if (ACTIONS[record.action].kind === "write") {
+        await addAudit({ action: record.action, accountId: job.accountId, allowed: true, target: record.input.issueKey || "", source: `agent ${agent.name}` });
+      }
+    } catch (error) {
+      record.error = error.message;
+    }
+  }
+  if (!run.answer) run.answer = "The agent stopped before finishing. Review the steps below.";
+  run.status = run.proposals.length ? "needs approval" : "completed";
+  run.finishedAt = new Date().toISOString();
+  await putItem("agentrun", projectKey, run, { ttl: { value: 180, unit: "DAYS" } });
+  return run;
+}
+
+async function listAgentRuns({ projectKey }) {
+  return listItems("agentrun", jira.asProjectKey(projectKey), { max: 30 });
+}
+
+async function decideProposal({ projectKey, runId, proposalId, approve }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const run = await getItem("agentrun", key, runId);
+  if (!run) throw new Error("Agent run not found.");
+  const proposal = run.proposals.find((item) => item.id === proposalId);
+  if (!proposal || proposal.status !== "proposed") throw new Error("That proposal is no longer waiting.");
+  if (approve) {
+    try {
+      proposal.result = await runCatalogAction(proposal.action, proposal.input, ctx);
+      proposal.status = "done";
+      await addAudit({ action: proposal.action, accountId: ctx.accountId, allowed: true, target: proposal.input.issueKey || "", source: `agent ${run.agent}` });
+    } catch (error) {
+      proposal.status = "failed";
+      proposal.error = error.message;
+    }
+  } else {
+    proposal.status = "rejected";
+  }
+  proposal.decidedBy = ctx.accountId;
+  if (run.proposals.every((item) => item.status !== "proposed")) run.status = "completed";
+  await putItem("agentrun", key, run, { ttl: { value: 180, unit: "DAYS" } });
+  if (proposal.status === "failed") throw new Error(proposal.error);
+  return run;
+}
+
+module.exports = {
+  SPECIALISTS,
+  listAgents,
+  saveAgentDefinition,
+  deleteAgentDefinition,
+  runAgent,
+  executeAgent,
+  listAgentRuns,
+  decideProposal,
+};
