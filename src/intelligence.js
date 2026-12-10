@@ -51,3 +51,56 @@ async function gatherSources(question, projectKey, issueKey, actor) {
 
 const ANSWER_SCHEMA = {
   type: "object",
+  properties: {
+    answer: { type: "string" },
+    citations: { type: "array", items: { type: "string" }, description: "Work item keys the answer relies on." },
+    confidence: { type: "string", enum: ["high", "medium", "low"] },
+    followUps: { type: "array", items: { type: "string" } },
+    proposal: {
+      type: "object",
+      description: "Set action to none unless the person asked Picolo to change something.",
+      properties: {
+        action: { type: "string", enum: ["none", ...Object.keys(ACTIONS).filter((name) => ACTIONS[name].kind === "write")] },
+        input: {
+          type: "array",
+          items: { type: "object", properties: { name: { type: "string" }, value: { type: "string" } }, required: ["name", "value"] },
+        },
+        summary: { type: "string" },
+      },
+      required: ["action", "input", "summary"],
+    },
+  },
+  required: ["answer", "citations", "confidence", "followUps", "proposal"],
+};
+
+async function askContext({ projectKey, issueKey, question }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const asked = jira.plain(question, 2000).trim();
+  if (!asked) throw new Error("Ask a question.");
+  const sources = await gatherSources(asked, key, issueKey ? jira.asIssueKey(issueKey) : "", ctx.actor);
+  if (!sources.length) {
+    return { answer: "No work items in this project are visible to you, so Picolo has nothing to answer from.", citations: [], sources: [], confidence: "low", followUps: [], proposal: null };
+  }
+  const result = await llm.generate({
+    tier: "fast",
+    timeoutMs: ctx.aiBudgetMs || 22000,
+    maxTokens: 3000,
+    system:
+      "You answer questions about a Jira project for the person asking. Answer only from the work items provided and cite their keys. " +
+      "A work item's delivery field holds its linked pull requests, deployments, and goals from Teamwork Graph. " +
+      "If the work items do not contain the answer, say what is missing. When the person asks you to change something, " +
+      "fill proposal with one action from the allowed list; Picolo will ask them to confirm before it runs.",
+    prompt: [
+      `Project ${key}.${issueKey ? ` The person is looking at ${issueKey}.` : ""}`,
+      `Question: ${asked}`,
+      llm.data("allowed write actions", catalogForModel(Object.keys(ACTIONS).filter((name) => ACTIONS[name].kind === "write"))),
+      llm.data("work items", sources),
+    ].join("\n\n"),
+    schema: ANSWER_SCHEMA,
+  });
+  const known = new Set(sources.map((source) => source.key));
+  const proposal =
+    result.proposal?.action && result.proposal.action !== "none" && ACTIONS[result.proposal.action]?.kind === "write"
+    ? {
+        action: result.proposal.action,
+        input: Object.fromEntries((result.proposal.input || []).map((pair) => [pair.name, pair.value])),
