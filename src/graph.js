@@ -58,3 +58,63 @@ async function deliveryContext(actor, issues, { max = 48 } = {}) {
   const chunks = [];
   for (let index = 0; index < items.length; index += 8) chunks.push(items.slice(index, index + 8));
   await Promise.all(
+    chunks.map(async (chunk) => {
+      const fields = chunk.map((issue, n) => DELIVERY_FIELDS(`i${n}`, `ari:cloud:jira:${cloudId}:issue/${issue.id}`)).join("\n");
+      try {
+        const body = await query(actor, `query picolo_delivery { ${fields} }`);
+        chunk.forEach((issue, n) => {
+          for (const field of ["pr", "dep"]) hidden += (body.data?.[`i${n}${field}`]?.edges || []).filter((edge) => !edge?.node).length;
+          byKey[issue.key] = {
+            pullRequests: nodes(body.data?.[`i${n}pr`]).map((pr) => ({
+              title: pr.title || "Pull request",
+              status: pr.status || "UNKNOWN",
+              url: pr.url || "",
+              provider: pr.provider?.name || "",
+            })),
+            deployments: nodes(body.data?.[`i${n}dep`]).map((deployment) => ({
+              name: deployment.displayName || "Deployment",
+              state: deployment.state || "UNKNOWN",
+              environment: deployment.environment?.displayName || deployment.environment?.type || "",
+              environmentType: deployment.environment?.type || "",
+              url: deployment.url || "",
+              at: deployment.lastUpdatedAt || "",
+            })),
+            goals: nodes(body.data?.[`i${n}goal`]).map((goal) => ({ name: goal.name || goal.key || "Goal", url: goal.url || "" })),
+          };
+        });
+        for (const error of body.errors || []) {
+          if (error.extensions?.classification !== "NullValueInNonNullableField") errors.push(error.message);
+        }
+      } catch (error) {
+        errors.push(error.message);
+      }
+    }),
+  );
+  if (hidden) {
+    errors.unshift(
+      `${hidden} linked pull request(s) or deployment(s) are hidden because Teamwork Graph could not confirm you can see them in their source tool, such as a private GitHub repository.`,
+    );
+  }
+  return { available: true, byKey, errors: [...new Set(errors)].slice(0, 3), checked: items.length, hidden };
+}
+
+async function ping(actor) {
+  const body = await query(actor, `query picolo_ping { echo(myString: "picolo") }`);
+  return body.data?.echo === "picolo";
+}
+
+// ---------- writing to the graph ----------
+
+async function connection() {
+  return read(CONNECTION_KEY, null);
+}
+
+async function setConnection(value) {
+  if (!value) {
+    await remove(CONNECTION_KEY);
+    await remove(STATUS_KEY);
+    return;
+  }
+  await write(CONNECTION_KEY, value);
+}
+
