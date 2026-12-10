@@ -109,3 +109,58 @@ export function AgentsPage() {
           <RequireCap cap="write" fallback={<Empty>Your role can read agent runs but not start them.</Empty>}>
             <div>
               <Button disabled={!projectKey} loading={pendingName === "runAgent"} onClick={() => void start()}>
+                Run agent
+              </Button>
+            </div>
+          </RequireCap>
+          {pendingName === "runAgent" ? <Loading>The agent is working. Each step reads Jira or calls Gemini, so this can take a few minutes.</Loading> : null}
+        </CardContent>
+      </Card>
+
+      {current ? <RunView run={current} projectKey={projectKey} onChange={setCurrent} /> : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Past runs</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {history.length === 0 ? <Empty>No agent runs in this project yet.</Empty> : null}
+          {history.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-left text-sm first:border-t-0 first:pt-0"
+              onClick={() => setCurrent(item)}
+            >
+              <Badge tone={STATUS_TONE[item.status]}>{item.status}</Badge>
+              <span className="font-medium">{item.agent}</span>
+              <span className="truncate text-muted-foreground">{item.goal}</span>
+              <span className="text-xs text-muted-foreground">{when(item.startedAt)}</span>
+            </button>
+          ))}
+        </CardContent>
+      </Card>
+
+      <RequireCap cap="build">
+        <Card>
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+            <CardTitle>Custom agents</CardTitle>
+            <Button variant="secondary" onClick={() => setEditing({ name: "", instructions: "", tools: [], writePolicy: "approve" })}>
+              New agent
+            </Button>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {agents.filter((item) => item.kind === "Custom").length === 0 && !editing ? <Empty>Build an agent for your own process from Picolo's tools.</Empty> : null}
+            {agents
+              .filter((item) => item.kind === "Custom")
+              .map((item) => (
+                <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
+                  <span className="text-sm">{item.name}</span>
+                  <div className="flex gap-2">
+                    <Button variant="ghost" onClick={() => setEditing(item)}>
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      loading={pendingName === `delete:${item.id}`}
+                      onClick={() => void run("deleteAgentDefinition", { agentId: item.id }, { key: `delete:${item.id}`, success: "Agent deleted." }).then(() => loadAgents())}
