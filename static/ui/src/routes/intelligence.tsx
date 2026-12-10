@@ -58,3 +58,63 @@ export function IntelligencePage() {
   }
 
   return (
+    <Page title="Intelligence" description="Ask about the project in plain language. Answers come only from work items you can see, with the keys they rely on.">
+      <AiNotice />
+      <Card>
+        <CardHeader>
+          <CardTitle>Ask</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <form
+            className="flex flex-col gap-2 md:flex-row md:items-end"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void ask();
+            }}
+          >
+            <div className="flex-1">
+              <Field label="Question or request" htmlFor="question" hint={issueKey ? `Focused on ${issueKey}.` : "Enter a work item key at the top to focus on one item."}>
+                <Input
+                  id="question"
+                  value={question}
+                  placeholder="What is blocking the checkout release? Assign the oldest urgent bug to me."
+                  onChange={(event) => setQuestion(event.target.value)}
+                />
+              </Field>
+            </div>
+            <Button type="submit" disabled={!projectKey || !question.trim()} loading={pendingName === "askContext"}>
+              Ask
+            </Button>
+          </form>
+          {answer ? (
+            <div className="flex flex-col gap-3 border-t border-border pt-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">{asked}</span>
+                <Badge tone={CONFIDENCE_TONE[answer.confidence] || "neutral"}>{`${answer.confidence} confidence`}</Badge>
+              </div>
+              <p className="max-w-prose whitespace-pre-wrap text-sm">{answer.answer}</p>
+              {answer.citations.length ? (
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">Based on</span>
+                  {answer.citations.map((key) => (
+                    <IssueLink key={key} issueKey={key} summary={answer.sources.find((source) => source.key === key)?.summary} />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">{`No work item supported this answer directly. Picolo read ${answer.sources.length} items.`}</p>
+              )}
+              {proposal ? (
+                <div className="flex flex-col gap-2 rounded-md border border-warning p-3">
+                  <p className="text-sm font-medium">{`Picolo can do this: ${proposal.summary}`}</p>
+                  <span className="text-xs text-muted-foreground">{proposal.action}</span>
+                  {Object.entries(proposal.input).map(([name, value]) => (
+                    <Field key={name} label={name} htmlFor={`proposal-${name}`}>
+                      <Input id={`proposal-${name}`} value={value} onChange={(event) => setProposal({ ...proposal, input: { ...proposal.input, [name]: event.target.value } })} />
+                    </Field>
+                  ))}
+                  <RequireCap cap="write" fallback={<Empty>Your role cannot make changes.</Empty>}>
+                    <div className="flex gap-2">
+                      <Button loading={pendingName === "executeProposal"} onClick={() => void confirm()}>
+                        Confirm
+                      </Button>
+                      <Button variant="secondary" onClick={() => setProposal(null)}>
