@@ -126,3 +126,66 @@ function parseInput(pairs) {
     let value = pair.value;
     if (typeof value === "string" && /^[[{]/.test(value.trim())) {
       try {
+        value = JSON.parse(value);
+      } catch (error) {
+        // keep text
+      }
+    }
+    input[pair.name] = value;
+  }
+  return input;
+}
+
+async function executeAgent(job) {
+  const { agentId, goal, projectKey, issueKey } = job.input;
+  const agent = await findAgent(agentId);
+  const ctx = { actor: job.accountId, accountId: job.accountId, projectKey };
+  const run = {
+    id: newId("agentrun"),
+    agentId: agent.id,
+    agent: agent.name,
+    goal,
+    projectKey,
+    issueKey,
+    by: job.accountId,
+    status: "running",
+    turns: [],
+    proposals: [],
+    answer: "",
+    startedAt: new Date().toISOString(),
+  };
+  const tools = catalogForModel(agent.tools);
+  for (let turn = 0; turn < MAX_TURNS; turn += 1) {
+    const step = await llm.generate({
+      tier: "deep",
+      timeoutMs: 90000,
+      maxTokens: 3000,
+      system: [
+        `You are ${agent.name}, working inside Jira for a team. ${agent.instructions}`,
+        "Work step by step. Each turn, either call one tool from the list or finish with done true and an answer.",
+        "Use project and work item keys exactly as given. Never invent keys or results.",
+        agent.writePolicy === "approve"
+          ? "Write tools are proposals: the person approves them after you finish. After proposing what is needed, finish."
+          : "Write tools run immediately.",
+      ].join(" "),
+      prompt: [
+        `Project: ${projectKey}.${issueKey ? ` Work item: ${issueKey}.` : ""}`,
+        `Task: ${goal}`,
+        llm.data("tools", tools),
+        llm.data(
+          "previous turns",
+          run.turns.map((item) => ({ thought: item.thought, action: item.action, input: item.input, result: item.result, error: item.error })),
+        ),
+        turn === MAX_TURNS - 1 ? "This is the last turn. Finish now with done true." : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      schema: turnSchema(agent.tools),
+    });
+    if (step.done || !step.action?.name || step.action.name === "none") {
+      run.answer = step.answer || step.thought;
+      break;
+    }
+    const record = { thought: step.thought, action: step.action.name, input: parseInput(step.action.input) };
+    run.turns.push(record);
+    if (!agent.tools.includes(record.action) || !ACTIONS[record.action]) {
