@@ -310,3 +310,66 @@ async function ensureProject({ key, name, typeKey, template, leadAccountId }) {
     const project = await api(`/rest/api/3/project/${key}`);
     console.log(`Project ${key} exists (${project.name}).`);
     return project;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+  }
+  console.log(`${apply ? "Creating" : "Would create"} ${typeKey} project ${key} "${name}".`);
+  if (!apply) return null;
+  await api("/rest/api/3/project", {
+    method: "POST",
+    body: { key, name, projectTypeKey: typeKey, projectTemplateKey: template, leadAccountId, assigneeType: "UNASSIGNED" },
+  });
+  return api(`/rest/api/3/project/${key}`);
+}
+
+async function ensureVersion(project) {
+  const versions = await api(`/rest/api/3/project/${project.key}/versions`);
+  const found = versions.find((version) => version.name === RELEASE);
+  if (found) return found;
+  console.log(`Creating fix version ${RELEASE}.`);
+  return api("/rest/api/3/version", {
+    method: "POST",
+    body: { name: RELEASE, projectId: Number(project.id), releaseDate: dateIn(21), released: false, description: "Checkout improvements" },
+  });
+}
+
+async function existingSeeded(projectKey) {
+  const body = await api("/rest/api/3/search/jql", {
+    method: "POST",
+    body: { jql: `project = ${projectKey} AND labels = ${SEED_LABEL}`, fields: ["summary"], maxResults: 100 },
+  });
+  return Object.fromEntries((body.issues || []).map((issue) => [issue.fields.summary, issue.key]));
+}
+
+async function transitionTo(issueKey, status) {
+  const { transitions } = await api(`/rest/api/3/issue/${issueKey}/transitions`);
+  const match = transitions.find((item) => item.to?.name?.toLowerCase() === status.toLowerCase()) || transitions.find((item) => item.name.toLowerCase() === status.toLowerCase());
+  if (!match) {
+    console.warn(`  ${issueKey}: no transition to "${status}" (available: ${transitions.map((item) => item.to?.name).join(", ")})`);
+    return;
+  }
+  await api(`/rest/api/3/issue/${issueKey}/transitions`, { method: "POST", body: { transition: { id: match.id } } });
+}
+
+async function seedSoftware(me) {
+  const project = await ensureProject({
+    key: softwareKey,
+    name: "Shopfront",
+    typeKey: "software",
+    template: "com.pyxis.greenhopper.jira:gh-simplified-scrum-classic",
+    leadAccountId: me.accountId,
+  });
+  if (!apply) {
+    console.log(`Would create up to ${WORK.length} work items, fix version ${RELEASE}, an active sprint, and ${LINKS.length} link in ${softwareKey}.`);
+    return;
+  }
+  const version = await ensureVersion(project);
+  const seeded = await existingSeeded(project.key);
+  const keys = {};
+  for (const item of WORK) {
+    if (seeded[item.summary]) {
+      keys[item.ref] = seeded[item.summary];
+      continue;
+    }
+    const fields = {
+      project: { key: project.key },
