@@ -50,3 +50,55 @@ test("matchesTrigger checks event, issue type, status, and commenter", () => {
   assert.equal(matchesTrigger({ event: "status_changed", issueTypes: [], toStatus: "Done" }, moved, issue), false);
   const comment = { eventType: "avi:jira:commented:issue", atlassianId: "u2" };
   assert.equal(matchesTrigger({ event: "issue_commented", issueTypes: [], commentBy: "reporter" }, comment, issue), false);
+  assert.equal(matchesTrigger({ event: "issue_commented", issueTypes: [], commentBy: "anyone" }, comment, issue), true);
+});
+
+test("normalizeEvent turns a Jira update into catalog steps", async () => {
+  const event = {
+    eventType: "avi:jira:updated:issue",
+    atlassianId: "agent-1",
+    issue: { key: "SUP-3", fields: { project: { key: "SUP" }, issuetype: { name: "Get IT help" }, summary: "Reset my password", reporter: { accountId: "cust-1" } } },
+    changelog: {
+      items: [
+        { field: "status", fromString: "Open", toString: "Resolved" },
+        { field: "priority", fromString: "Medium", toString: "Low" },
+        { field: "labels", fromString: "vpn", toString: "vpn password" },
+        { field: "resolution", fromString: null, toString: "Done" },
+      ],
+    },
+  };
+  const steps = await normalizeEvent(event);
+  assert.deepEqual(
+    steps.map((step) => [step.action, step.input]),
+    [
+      ["transitionIssue", { issueKey: "SUP-3", status: "Resolved" }],
+      ["setPriority", { issueKey: "SUP-3", priority: "Low" }],
+      ["addLabels", { issueKey: "SUP-3", labels: "password" }],
+    ],
+  );
+});
+
+test("normalizeEvent marks assignment to the reporter or the actor", async () => {
+  const issue = { key: "SUP-3", fields: { project: { key: "SUP" }, reporter: { accountId: "cust-1" } } };
+  const toReporter = await normalizeEvent({ eventType: "avi:jira:assigned:issue", atlassianId: "agent-1", issue, changelog: { items: [{ field: "assignee", to: "cust-1" }] } });
+  assert.equal(toReporter[0].input.assignee, "reporter");
+  const toSelf = await normalizeEvent({ eventType: "avi:jira:assigned:issue", atlassianId: "agent-1", issue, changelog: { items: [{ field: "assignee", to: "agent-1" }] } });
+  assert.equal(toSelf[0].input.assignee, "actor");
+});
+
+test("issueFields accepts issueType in either casing", () => {
+  assert.equal(issueFields({ key: "A-1", fields: { issueType: { name: "Bug" } } }).type, "Bug");
+  assert.equal(issueFields({ key: "A-1", fields: { issuetype: { name: "Story" } } }).projectKey, "A");
+});
+
+test("literalRecipe replays recorded steps on the chosen work item", () => {
+  const recipe = literalRecipe({ id: "cap-1", note: "Close duplicates" }, [
+    { action: "addComment", issueKey: "SUP-3", input: { issueKey: "SUP-3", body: "Duplicate of SUP-1", visibility: "internal" } },
+    { action: "transitionIssue", issueKey: "SUP-3", input: { issueKey: "SUP-3", status: "Closed" } },
+    { action: "note", issueKey: "SUP-3", input: { field: "x" } },
+  ]);
+  const valid = validateRecipe(recipe, "SUP");
+  assert.equal(valid.steps.length, 2);
+  assert.equal(valid.steps[0].input.issueKey, "{{issue.key}}");
+  assert.equal(valid.trigger.event, "manual");
+});
