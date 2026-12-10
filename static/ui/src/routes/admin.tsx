@@ -239,3 +239,63 @@ export function AdminPage() {
                 <Input id="provider-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
               </Field>
             </div>
+            <Button type="submit" disabled={!apiKey.trim()} loading={pendingName === "setProviderKey"}>
+              Save
+            </Button>
+            {settings?.ai.configured || (!settings && session?.aiConfigured) ? (
+              <Button variant="ghost" loading={pendingName === "removeProviderKey"} onClick={() => void removeKey()}>
+                Remove key
+              </Button>
+            ) : null}
+          </form>
+          ) : null}
+          {settings ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              <Dropdown
+                label="Fast model"
+                hint="Answers, drafts, triage, and recipe conditions."
+                value={settings.ai.fastModel}
+                onChange={(fastModel) => void save({ ai: { ...settings.ai, fastModel } })}
+                options={settings.ai.models.map((model) => ({ value: model, label: model }))}
+              />
+              <Dropdown
+                label="Deep model"
+                hint="Learning recipes, designing tests, and agents."
+                value={settings.ai.deepModel}
+                onChange={(deepModel) => void save({ ai: { ...settings.ai, deepModel } })}
+                options={settings.ai.models.map((model) => ({ value: model, label: model }))}
+              />
+            </div>
+          ) : null}
+          {settings ? (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <Stat label="AI calls this month" value={settings.usage.calls} />
+              <Stat label="Input tokens" value={settings.usage.inputTokens.toLocaleString()} />
+              <Stat label="Output tokens" value={settings.usage.outputTokens.toLocaleString()} />
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <RolesCard settings={settings} assignments={assignments} onSaveDefault={(role) => settings && void save({ roles: { ...settings.roles, defaultRole: role } })} onChanged={() => void load()} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Quality</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={settings?.quality.defectOnCiFailure ?? true}
+              disabled={!settings}
+              onChange={(event) => void save({ quality: { defectOnCiFailure: event.target.checked } })}
+            />
+            Open a Bug linked to the work item when a CI result newly fails
+          </label>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
