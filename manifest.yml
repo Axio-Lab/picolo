@@ -58,3 +58,62 @@ modules:
           required: true
           description: Jira project key.
         version:
+          title: Fix version
+          type: string
+          required: false
+          description: Fix version name. Leave empty to score the open sprint.
+    - key: get-traceability
+      name: Get traceability
+      function: rovo-action
+      actionVerb: GET
+      description: List requirements with their Picolo tests, latest results, and open defects.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Limit to one work item.
+    - key: get-quality-trends
+      name: Get quality trends
+      function: rovo-action
+      actionVerb: GET
+      description: Pass rate, failures, flaky tests, and defects raised in the last 30 days.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: get-project-health
+      name: Get project health
+      function: rovo-action
+      actionVerb: GET
+      description: Flow, bug, sprint, quality, and automation metrics for a project, each from a named JQL query.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: get-recommendation
+      name: Get recommendation
+      function: rovo-action
+      actionVerb: GET
+      description: Name the top delivery risks for a project with evidence and one action each.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: ask-context
+      name: Ask about the project
+      function: rovo-action
+      actionVerb: GET
+      description: Answer a question from Jira work items the user can see, citing work item keys.
+      inputs:
