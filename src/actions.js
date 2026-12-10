@@ -169,3 +169,60 @@ const ACTIONS = {
         system: "Answer the question about the work item with yes or no. Say no when the data does not clearly support yes.",
         prompt: [`Question: ${jira.plain(input.question, 500)}`, llm.data("work item", await issueBrief(ctx.actor, input.issueKey, 5))].join("\n\n"),
         schema: {
+          type: "object",
+          properties: { answer: { type: "boolean" }, reason: { type: "string" } },
+          required: ["answer", "reason"],
+        },
+      }),
+  },
+  draftReply: {
+    kind: "ai",
+    description: "Draft the next reply on a work item or service request, in the team's voice.",
+    inputs: { issueKey: "Work item key", guidance: "What the reply should do", example: "An earlier reply to imitate" },
+    run: async (input, ctx) => {
+      const brief = await issueBrief(ctx.actor, input.issueKey, 10);
+      return llm.generate({
+        tier: "fast",
+        timeoutMs: ctx.aiBudgetMs || 40000,
+        system:
+          "You write the next reply on a ticket for a support or delivery team. Be specific to this ticket, polite, and short. " +
+          "Never promise dates, refunds, or fixes the data does not confirm. Do not sign with a name.",
+        prompt: [
+          input.guidance ? `Goal of the reply: ${jira.plain(input.guidance, 1000)}` : "Write the most useful next reply.",
+          input.example ? llm.data("example of a reply this team wrote", jira.plain(input.example, 3000)) : "",
+          llm.data("ticket", brief),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        schema: {
+          type: "object",
+          properties: {
+            body: { type: "string" },
+            resolvesRequest: { type: "boolean", description: "True when this reply fully answers the request." },
+          },
+          required: ["body", "resolvesRequest"],
+        },
+      });
+    },
+  },
+  auditBug: {
+    kind: "ai",
+    description: "Audit a bug report: missing information, reproducibility, priority, and likely duplicates.",
+    inputs: { issueKey: "Bug key" },
+    run: async (input, ctx) => {
+      const brief = await issueBrief(ctx.actor, input.issueKey, 5);
+      const similar = await ACTIONS.findSimilarIssues.run({ issueKey: input.issueKey }, ctx);
+      const result = await llm.generate({
+        tier: "fast",
+        timeoutMs: ctx.aiBudgetMs || 40000,
+        system:
+          "You audit bug reports for an engineering team. A complete report has steps to reproduce, expected result, actual result, " +
+          "environment or version, and impact. Only call something a duplicate when the candidate describes the same failure.",
+        prompt: [llm.data("bug", brief), llm.data("possible duplicates", similar)].join("\n\n"),
+        schema: {
+          type: "object",
+          properties: {
+            missing: { type: "array", items: { type: "string" } },
+            reproducible: { type: "boolean" },
+            suggestedPriority: { type: "string", enum: ["Highest", "High", "Medium", "Low", "Lowest"] },
+            priorityReason: { type: "string" },
