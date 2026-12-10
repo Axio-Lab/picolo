@@ -117,3 +117,63 @@ modules:
       actionVerb: GET
       description: Answer a question from Jira work items the user can see, citing work item keys.
       inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        question:
+          title: Question
+          type: string
+          required: true
+          description: The question to answer.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Work item the question is about.
+    - key: draft-content
+      name: Draft content
+      function: rovo-action
+      actionVerb: GET
+      description: Draft a story, acceptance criteria, release notes, a standup update, or a bug report. Nothing is saved.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        kind:
+          title: Kind
+          type: string
+          required: true
+          description: story, acceptance, releaseNotes, standup, or bugReport.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Work item to base the draft on.
+        version:
+          title: Fix version
+          type: string
+          required: false
+          description: Fix version for release notes.
+        prompt:
+          title: Instructions
+          type: string
+          required: false
+          description: Extra instructions for the draft.
+    - key: list-recipes
+      name: List recipes
+      function: rovo-action
+      actionVerb: GET
+      description: List the automation recipes Picolo learned for a project, with status and run statistics.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: run-recipe
+      name: Run recipe
+      function: rovo-action
