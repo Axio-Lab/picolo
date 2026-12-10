@@ -480,3 +480,63 @@ async function onConnectionChange(request) {
   await write(`graph:task:${rootTaskId}`, { connectionId, taskType: types.FORGE_TASK_TYPES.ENTITY_INGESTION_FULL, createdAt: new Date().toISOString() });
   const scheduled = await twg.scheduleOrUpdateTask({
     connectionId,
+    task: { taskId: rootTaskId, taskType: types.FORGE_TASK_TYPES.ENTITY_INGESTION_FULL },
+    scheduleInterval: { value: 1, timeUnit: "days" },
+  });
+  if (scheduled?.error) console.error("graph refresh not scheduled", scheduled.error);
+  const { startJob } = require("./jobs");
+  await startJob("graphSync", { kind: "all" }, "", { concurrencyKey: "graphSync:all" });
+  return { success: true };
+}
+
+async function runTask(request) {
+  const { taskId, scanId, taskExecutionId, connectionId } = request || {};
+  const report = (status, failureReason) =>
+    twg.updateTaskStatus({ scanId, taskExecutionId, connectionId, status, ...(failureReason ? { failureReason } : {}), task: { taskId } });
+  const info = taskId ? await read(`graph:task:${taskId}`, null) : null;
+  if (!info) {
+    await report("failure", "ENTITY_NOT_FOUND");
+    return { success: false, message: "Task not found." };
+  }
+  if (info.lastScanId === scanId) {
+    await report("success");
+    return { success: true, message: "Already ran for this scan." };
+  }
+  try {
+    const result = await syncAll();
+    await write(`graph:task:${taskId}`, { ...info, lastScanId: scanId, lastRunAt: new Date().toISOString() });
+    await report("success");
+    return { success: true, message: `Synced ${result.projects || 0} projects.` };
+  } catch (error) {
+    console.error("graph task failed", error.message);
+    await report("failure", "RETRYABLE_ERROR");
+    return { success: false, message: error.message };
+  }
+}
+
+async function status() {
+  const [current, last] = await Promise.all([connection(), read(STATUS_KEY, null)]);
+  let index = null;
+  if (current?.connectionId && last?.lastObjectId) {
+    try {
+      index = await twg.getObjectIndexStatusByExternalId({ objectType: DOCUMENT, externalId: last.lastObjectId, connectionId: current.connectionId });
+    } catch (error) {
+      index = { success: false, error: error.message };
+    }
+  }
+  return { connected: Boolean(current?.connectionId), connectedAt: current?.connectedAt || "", ...(last || {}), index };
+}
+
+module.exports = {
+  rememberCloudId,
+  deliveryContext,
+  ping,
+  onConnectionChange,
+  runTask,
+  runQueuedSync,
+  queueSync,
+  syncAll,
+  status,
+  playbookText,
+  decisionText,
+};
