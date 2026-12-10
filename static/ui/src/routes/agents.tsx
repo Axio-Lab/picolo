@@ -54,3 +54,58 @@ export function AgentsPage() {
     setAgentsLoading(false);
   }
 
+  async function loadHistory() {
+    if (!projectKey) return;
+    const response = await run<AgentRun[]>("listAgentRuns", { projectKey }, { quiet: true, key: "listAgentRuns" });
+    if (response.ok) setHistory(response.result || []);
+  }
+
+  useEffect(() => {
+    void loadAgents();
+  }, []);
+
+  useEffect(() => {
+    setCurrent(null);
+    void loadHistory();
+  }, [projectKey]);
+
+  const agent = agents.find((item) => item.id === agentId);
+
+  async function start() {
+    const response = await run<AgentRun>("runAgent", { agentId, goal: goal || EXAMPLES[agentId] || "", projectKey, issueKey }, { job: true, key: "runAgent" });
+    if (response.ok && response.result) {
+      setCurrent(response.result);
+      void loadHistory();
+    }
+  }
+
+  return (
+    <Page title="Agents" description="Give an agent a goal. It reads Jira with your access, works step by step, and proposes changes for you to approve.">
+      <AiNotice />
+      <Card>
+        <CardHeader>
+          <CardTitle>Run an agent</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <div className="grid gap-3 md:grid-cols-3">
+            <Dropdown
+              label="Agent"
+              value={agentId}
+              loading={agentsLoading}
+              onChange={setAgentId}
+              options={agents.map((item) => ({ value: item.id, label: `${item.name}${item.kind === "Custom" ? " (custom)" : ""}` }))}
+            />
+            <div className="md:col-span-2">
+              <Field label="Goal" htmlFor="goal" hint={agent ? agent.instructions : undefined}>
+                <Input id="goal" value={goal} placeholder={EXAMPLES[agentId] || "What should the agent do?"} onChange={(event) => setGoal(event.target.value)} />
+              </Field>
+            </div>
+          </div>
+          {agent ? (
+            <p className="text-xs text-muted-foreground">
+              {`Tools: ${agent.tools.join(", ")}. Changes: ${agent.writePolicy === "auto" ? "run immediately" : "proposed for approval"}.`}
+            </p>
+          ) : null}
+          <RequireCap cap="write" fallback={<Empty>Your role can read agent runs but not start them.</Empty>}>
+            <div>
+              <Button disabled={!projectKey} loading={pendingName === "runAgent"} onClick={() => void start()}>
