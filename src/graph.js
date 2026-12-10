@@ -179,3 +179,63 @@ function documentObject({ id, title, text, url, createdAt, updatedAt, issueKeys,
   if (keys.length) object.associations = { lastUpdatedAt: at, set: [{ associationType: "issueIdOrKeys", values: keys }] };
   return object;
 }
+
+async function recordStatus(patch) {
+  const status = await read(STATUS_KEY, { accepted: 0, rejected: 0, removed: 0, errors: [] });
+  const next = {
+    ...status,
+    ...patch,
+    accepted: (status.accepted || 0) + (patch.accepted || 0),
+    rejected: (status.rejected || 0) + (patch.rejected || 0),
+    removed: (status.removed || 0) + (patch.removed || 0),
+    errors: [...(patch.errors || []), ...(status.errors || [])].slice(0, 5),
+    at: new Date().toISOString(),
+  };
+  await write(STATUS_KEY, next);
+  return next;
+}
+
+async function pushObjects(connectionId, objects) {
+  let accepted = 0;
+  const errors = [];
+  let rejected = 0;
+  for (let index = 0; index < objects.length; index += BATCH) {
+    const batch = objects.slice(index, index + BATCH);
+    const response = await twg.setObjects({ connectionId, objects: batch });
+    const refused = response.results?.rejected || [];
+    accepted += response.results?.accepted?.length ?? (response.success ? batch.length - refused.length : 0);
+    rejected += refused.length;
+    if (!response.success) errors.push(response.error || "Teamwork Graph rejected the batch.");
+    for (const item of refused.slice(0, 3)) {
+      errors.push(`${JSON.stringify(item.key?.entityId || {})}: ${(item.errors || []).map((error) => error.message).join("; ")}`);
+    }
+    if (!response.success || refused.length) {
+      console.error("graph setObjects problem", { connectionId, accepted, rejected: refused.length, error: response.error, sample: refused.slice(0, 3) });
+    }
+  }
+  return { accepted, rejected, errors };
+}
+
+async function removeObjects(connectionId, ids) {
+  if (!ids.length) return { removed: 0 };
+  const response = await twg.deleteObjectsByExternalId({ connectionId, objectType: DOCUMENT, externalIds: ids });
+  if (!response.success) throw new Error(response.error || "Teamwork Graph did not delete the objects.");
+  return { removed: ids.length };
+}
+
+// ---------- Picolo knowledge as documents ----------
+
+const TRIGGER_TEXT = {
+  manual: "when someone runs it from Picolo",
+  issue_created: "when a work item is created",
+  status_changed: "when a work item changes status",
+  issue_commented: "when someone comments on a work item",
+  issue_assigned: "when a work item is assigned",
+};
+
+function playbookText(recipe, sourceKeys) {
+  const trigger = recipe.trigger || {};
+  let when = TRIGGER_TEXT[trigger.event] || TRIGGER_TEXT.manual;
+  if (trigger.event === "status_changed" && trigger.toStatus) when = `when a work item moves to ${trigger.toStatus}`;
+  if (trigger.event === "issue_commented" && trigger.commentBy === "reporter") when = "when the reporter comments on a work item";
+  if (trigger.issueTypes?.length) when += ` (${trigger.issueTypes.join(", ")})`;
