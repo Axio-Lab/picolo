@@ -160,3 +160,57 @@ export function InsightsPage() {
                   </div>
                 ))}
               </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+              <CardTitle>What to do next</CardTitle>
+              <Button loading={pendingName === "getRecommendation"} onClick={() => void recommend()}>
+                Recommend
+              </Button>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {!advice ? (
+                <Empty>Picolo reads the numbers above and names the biggest risks with one action each.</Empty>
+              ) : advice.items.length === 0 ? (
+                <Empty>No risks stand out in the current numbers.</Empty>
+              ) : (
+                <>
+                  <p className="text-sm font-medium">{advice.headline}</p>
+                  {advice.items.map((item) => (
+                    <div key={item.risk} className="flex flex-col gap-1 border-t border-border pt-3">
+                      <span className="text-sm font-medium">{item.risk}</span>
+                      <span className="text-xs text-muted-foreground">{item.evidence}</span>
+                      <span className="text-sm">{item.action}</span>
+                    </div>
+                  ))}
+                  <span className="text-xs text-muted-foreground">{advice.source === "gemini" ? "Written by Gemini from these numbers." : "From Picolo rules. Add a Gemini key for written advice."}</span>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </Page>
+  );
+}
+
+function IssueList({ title, items, detail }: { title: string; items: IssueRef[]; detail: (issue: IssueRef) => string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {items.length === 0 ? <Empty>No records exist.</Empty> : null}
+        {items.map((issue) => (
+          <div key={issue.key} className="flex flex-col">
+            <IssueLink issueKey={issue.key} summary={issue.summary} />
+            <span className="text-xs text-muted-foreground">{detail(issue)}</span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
