@@ -55,3 +55,61 @@ async function projectMetrics({ projectKey }, ctx) {
     const done = sprintIssues.filter((issue) => issue.statusCategory === "done").length;
     sprint = {
       total: sprintIssues.length,
+      done,
+      inProgress: sprintIssues.filter((issue) => issue.statusCategory === "indeterminate").length,
+      todo: sprintIssues.filter((issue) => issue.statusCategory === "new").length,
+      percentDone: Math.round((done / sprintIssues.length) * 100),
+    };
+  }
+
+  return {
+    projectKey: key,
+    counts,
+    leadTime30d: { resolved: leadTimes.length, medianDays: median === null ? null : days(median) },
+    sprint,
+    lists: {
+      stale: stale.map((issue) => ({ key: issue.key, summary: issue.summary, status: issue.status, updated: issue.updated })),
+      urgentBugs: urgent.map((issue) => ({ key: issue.key, summary: issue.summary, priority: issue.priority, status: issue.status })),
+      unassigned: unassigned.map((issue) => ({ key: issue.key, summary: issue.summary, type: issue.type, created: issue.created })),
+    },
+    queries,
+  };
+}
+
+async function automationMetrics({ projectKey }) {
+  const key = jira.asProjectKey(projectKey);
+  const recipes = await listItems("recipe", key, { max: 100 });
+  const runs = await listItems("run", key, { max: 500 });
+  const approvals = await listItems("approval", key, { max: 100 });
+  const since = Date.now() - 30 * 86400000;
+  const recent = runs.filter((run) => Date.parse(run.startedAt) >= since);
+  return {
+    recipes: recipes.length,
+    published: recipes.filter((recipe) => recipe.status === "published").length,
+    runs30d: recent.length,
+    completed30d: recent.filter((run) => run.status === "completed").length,
+    failed30d: recent.filter((run) => run.status === "failed").length,
+    skipped30d: recent.filter((run) => run.status === "skipped").length,
+    waitingApproval: approvals.length,
+    timeSavedHours: Math.round((recipes.reduce((sum, recipe) => sum + Number(recipe.stats?.timeSavedMs || 0), 0) / 3600000) * 10) / 10,
+    failures: recent
+      .filter((run) => run.status === "failed")
+      .slice(0, 5)
+      .map((run) => ({ recipe: run.recipeName, issueKey: run.issueKey, error: run.error })),
+  };
+}
+
+async function getInsights({ projectKey }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const [flow, qualityStats, automation] = await Promise.all([
+    projectMetrics({ projectKey: key }, ctx),
+    quality.qualityTrends({ projectKey: key }),
+    automationMetrics({ projectKey: key }),
+  ]);
+  const decision = await read(`decision:${key}`, null);
+  return {
+    flow,
+    quality: qualityStats,
+    automation,
+    release: decision ? { verdict: decision.verdict, summary: decision.summary, at: decision.at, scope: decision.scope } : null,
+  };
