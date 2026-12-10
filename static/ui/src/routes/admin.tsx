@@ -179,3 +179,63 @@ export function AdminPage() {
     const response = await run("removeProviderKey", { provider: settings?.ai.provider || "gemini" }, { success: "Key removed." });
     if (response.ok) {
       await load();
+      await refreshSession();
+    }
+  }
+
+  async function save(patch: Partial<Pick<Settings, "ai" | "roles" | "quality">>) {
+    const response = await run<Settings>("saveSettings", patch, { key: "saveSettings", success: "Settings saved." });
+    if (response.ok && response.result) setSettings(response.result);
+  }
+
+  return (
+    <Page title="Admin" description="Connect an AI provider, set who can do what, check connected products, and review every change Picolo made.">
+      <Card>
+        <CardHeader>
+          <CardTitle>AI</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <p className="max-w-prose text-sm text-muted-foreground">
+            Run Picolo on Atlassian-hosted AI with no key, or use your organization's own API key for another provider, stored as an encrypted Forge secret
+            that only Picolo's backend can read.
+          </p>
+          <Dropdown
+            label="Default provider"
+            hint="Picolo uses this provider. Keys you save for the others stay until you remove them."
+            value={settings?.ai.provider || ""}
+            placeholder={settings ? "Choose a provider" : "Loading saved provider…"}
+            options={providerOptions(settings?.ai.providers?.length ? settings.ai.providers : FALLBACK_PROVIDERS)}
+            onChange={(provider) => {
+              if (!settings) return;
+              setApiKey("");
+              void save({ ai: { ...settings.ai, provider } });
+            }}
+          />
+          {settingsState === "loading" ? <Loading>Loading provider settings…</Loading> : null}
+          {settingsState !== "loading" && settings?.ai.hosted ? (
+            <div className="flex flex-col gap-2 text-sm">
+              <div className="flex items-center gap-2">
+                <Badge tone="success">Connected</Badge>
+                <span className="text-muted-foreground">
+                  {`Claude on Atlassian through Forge LLMs. $${Number(settings.usage.hostedUsd || 0).toFixed(2)} of $${settings.ai.hostedBudgetUsd ?? 10} included this month.`}
+                </span>
+              </div>
+              {settingsError ? <p className="text-sm text-destructive">{settingsError}</p> : null}
+            </div>
+          ) : null}
+          {settingsState !== "loading" && !settings?.ai.hosted ? (
+            <KeyStatus settings={settings} sessionConfigured={session?.aiConfigured} error={settingsError} />
+          ) : null}
+          {settingsState !== "loading" && !settings?.ai.hosted ? (
+          <form
+            className="flex flex-col gap-2 md:flex-row md:items-end"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveKey();
+            }}
+          >
+            <div className="flex-1">
+              <Field label={settings ? (settings.ai.configured ? "Replace API key" : "API key") : session?.aiConfigured ? "Replace API key" : "API key"} htmlFor="provider-key">
+                <Input id="provider-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+              </Field>
+            </div>
