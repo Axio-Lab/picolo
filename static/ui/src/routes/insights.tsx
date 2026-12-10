@@ -106,3 +106,57 @@ export function InsightsPage() {
           <div className="grid gap-4 lg:grid-cols-3">
             <IssueList title="Stuck in progress" items={data.flow.lists.stale} detail={(issue) => `updated ${when((issue as IssueRef & { updated: string }).updated)}`} />
             <IssueList title="Urgent bugs" items={data.flow.lists.urgentBugs} detail={(issue) => issue.priority || ""} />
+            <IssueList title="Unassigned" items={data.flow.lists.unassigned} detail={(issue) => issue.type || ""} />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Quality, 30 days</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <Stat label="Saved tests" value={data.quality.tests} />
+                  <Stat label="Pass rate" value={data.quality.passRate30d === null ? null : `${data.quality.passRate30d}%`} hint={`${data.quality.runs30d} results, ${data.quality.ciRuns30d} from CI`} />
+                  <Stat label="Failures" value={data.quality.failed30d} />
+                  <Stat label="Defects raised" value={data.quality.defectsRaised30d} />
+                </div>
+                {data.quality.flaky.length ? (
+                  <div className="flex flex-col gap-1 text-sm">
+                    <span className="text-xs text-muted-foreground">Failed more than once</span>
+                    {data.quality.flaky.map((test) => (
+                      <span key={test.testId}>{`${test.title} (${test.failures})`}</span>
+                    ))}
+                  </div>
+                ) : null}
+                {data.release ? (
+                  <div className="flex flex-col gap-1 border-t border-border pt-3">
+                    <div className="flex items-center gap-2">
+                      <Badge tone={VERDICT_TONE[data.release.verdict]}>{data.release.verdict}</Badge>
+                      <span className="text-xs text-muted-foreground">{`Last scored ${when(data.release.at)}`}</span>
+                    </div>
+                    <p className="text-sm">{data.release.summary}</p>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Automation, 30 days</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <Stat label="Published recipes" value={`${data.automation.published} of ${data.automation.recipes}`} />
+                  <Stat label="Runs" value={data.automation.runs30d} hint={`${data.automation.completed30d} completed, ${data.automation.skipped30d} skipped`} />
+                  <Stat label="Failed runs" value={data.automation.failed30d} />
+                  <Stat label="Time saved" value={`${data.automation.timeSavedHours} h`} hint={`${data.automation.waitingApproval} waiting for approval`} />
+                </div>
+                {data.automation.failures.map((failure, index) => (
+                  <div key={index} className="flex flex-col text-sm">
+                    <span>
+                      {failure.recipe} <IssueLink issueKey={failure.issueKey} />
+                    </span>
+                    <span className="text-xs text-destructive">{failure.error}</span>
+                  </div>
+                ))}
+              </CardContent>
