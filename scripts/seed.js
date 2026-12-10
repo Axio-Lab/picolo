@@ -186,3 +186,65 @@ Acceptance criteria:
     description: `The v4 SDK is deprecated on 31 January. v5 changes the 3-D Secure callback and the error codes for declined cards.
 
 - Update the client and server SDKs
+- Map the new decline codes to our customer messages
+- Run the payment regression suite in staging`,
+  },
+  {
+    ref: "alerts",
+    type: "Task",
+    summary: "Set up error-rate alerts for the staging checkout",
+    priority: "Medium",
+    status: "To Do",
+    sprint: true,
+    description: `Alert the on-call channel when the checkout error rate in staging is above 2% for 5 minutes.`,
+  },
+  {
+    ref: "bigcart",
+    type: "Bug",
+    summary: "Checkout fails with a 500 error when the cart has more than 20 items",
+    priority: "Highest",
+    status: "To Do",
+    sprint: true,
+    release: true,
+    description: `Steps to reproduce:
+
+1. Sign in as any customer on staging.
+2. Add 21 or more different products to the cart.
+3. Go to checkout and click "Pay now".
+
+Expected result: the order is placed and the confirmation page is shown.
+
+Actual result: the page shows "Something went wrong" and the API returns HTTP 500. With 20 items the order succeeds.
+
+Environment: staging, build 2.4.0-rc3, Chrome 131 and Safari 18.
+
+Impact: large B2B orders cannot be placed. Three customers reported it this week.`,
+  },
+  {
+    ref: "double",
+    type: "Bug",
+    summary: "Discount applied twice when Apply is double-clicked",
+    priority: "High",
+    status: "To Do",
+    sprint: true,
+    release: true,
+    description: `Steps to reproduce:
+
+1. Add any item over $50 to the cart.
+2. Enter the code SAVE10 at checkout.
+3. Double-click "Apply" quickly.
+
+Expected result: the order total is reduced by 10% once.
+
+Actual result: the saving line appears twice and the total is reduced by 20%.
+
+Environment: production, web, all browsers.`,
+  },
+  {
+    ref: "slow",
+    type: "Bug",
+    summary: "Page is slow",
+    priority: "Medium",
+    status: "To Do",
+    sprint: true,
+    description: `It takes ages to load sometimes.`,
