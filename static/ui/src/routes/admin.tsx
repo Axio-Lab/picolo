@@ -118,3 +118,64 @@ export function AdminPage() {
   }
 
   async function loadRoles() {
+    const response = await run<Assignment[]>("listRoleAssignments", {}, { quiet: true, key: "listRoleAssignments" });
+    if (response.ok) setAssignments(response.result || []);
+  }
+
+  async function load() {
+    await Promise.all([loadSettings(), loadRoles(), loadAudit(0, [""])]);
+  }
+
+  async function checkProducts() {
+    const response = await run<Check[]>("productStatus", {}, { quiet: true, key: "productStatus" });
+    if (response.ok) {
+      setChecks(response.result || []);
+      setChecksError("");
+      setChecksState("ready");
+      return;
+    }
+    setChecksState("error");
+    setChecksError(response.error || "Picolo could not check connected products.");
+  }
+
+  async function syncGraph() {
+    const status = await run<{ connected: boolean }>("getGraphStatus", {}, { quiet: true });
+    if (status.ok && !status.result?.connected) {
+      setGraphNote("Connect Picolo first: Atlassian Administration, Apps, Connected apps, Picolo, Connections.");
+      return;
+    }
+    const response = await run("syncGraph", {});
+    if (response.ok) setGraphNote("Sync started. Playbooks, test plans, and release decisions appear in Rovo Search within a few minutes.");
+  }
+
+  const isAdmin = can("admin");
+  useEffect(() => {
+    if (!isAdmin) return;
+    void loadSettings();
+    void loadRoles();
+    void loadAudit(0, [""]);
+    void checkProducts();
+  }, [isAdmin]);
+
+  if (!can("admin")) {
+    return (
+      <Page title="Admin" description="Site settings for Picolo.">
+        <Notice>Only organization admins and Jira site admins can change Picolo settings.</Notice>
+      </Page>
+    );
+  }
+
+  async function saveKey() {
+    const response = await run("setProviderKey", { provider: settings?.ai.provider || "gemini", apiKey }, { success: "Key saved as an encrypted secret." });
+    setApiKey("");
+    if (response.ok) {
+      await load();
+      await refreshSession();
+      await checkProducts();
+    }
+  }
+
+  async function removeKey() {
+    const response = await run("removeProviderKey", { provider: settings?.ai.provider || "gemini" }, { success: "Key removed." });
+    if (response.ok) {
+      await load();
