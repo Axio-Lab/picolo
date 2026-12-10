@@ -123,3 +123,66 @@ Acceptance criteria:
     status: "Done",
     sprint: true,
     release: true,
+    assignMe: true,
+    description: `As a shopper I want the confirmation email to tell me when my order will arrive.
+
+Acceptance criteria:
+
+1. The email shows an estimated delivery window, for example "Thu 12 - Sat 14 Dec".
+2. The estimate uses the shipping method chosen at checkout.
+3. Click and collect orders show the collection date instead.`,
+  },
+  {
+    ref: "reset",
+    type: "Story",
+    summary: "Customers can reset their password from the login page",
+    priority: "High",
+    status: "In Progress",
+    sprint: true,
+    release: true,
+    description: `As a customer who forgot my password I want to reset it myself so that I do not have to contact support.
+
+Acceptance criteria:
+
+1. "Forgot password" on the login page asks for the account email.
+2. The reset email arrives within 2 minutes and the link expires after 30 minutes.
+3. The same message is shown whether or not the email has an account.
+4. After a reset, all other sessions are signed out.
+5. Five failed attempts lock the account for 15 minutes.`,
+  },
+  {
+    ref: "stock",
+    type: "Story",
+    summary: "Show stock level on product page",
+    priority: "Medium",
+    status: "To Do",
+    sprint: true,
+    release: true,
+    description: `Show shoppers how many are left when stock is low.`,
+  },
+  {
+    ref: "export",
+    type: "Story",
+    summary: "Export orders to CSV for finance",
+    priority: "Low",
+    status: "To Do",
+    description: `As a finance manager I want to export orders for a date range to CSV so that I can reconcile payments.
+
+Acceptance criteria:
+
+1. Choose a start and end date; the export includes orders placed in that range.
+2. Columns: order number, date, customer email, subtotal, discount, tax, total, payment status.
+3. Exports over 10,000 rows are emailed instead of downloaded.`,
+  },
+  {
+    ref: "sdk",
+    type: "Task",
+    summary: "Upgrade payment provider SDK to v5",
+    priority: "High",
+    status: "In Progress",
+    sprint: true,
+    release: true,
+    assignMe: true,
+    description: `The v4 SDK is deprecated on 31 January. v5 changes the 3-D Secure callback and the error codes for declined cards.
+
+- Update the client and server SDKs
