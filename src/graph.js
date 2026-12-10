@@ -420,3 +420,63 @@ async function projectsWithPicoloData() {
   const projects = await jira.listProjects("app");
   const keys = [];
   for (const project of projects) {
+    const [recipes, tests, decision] = await Promise.all([
+      listItems("recipe", project.key, { max: 1 }),
+      listItems("test", project.key, { max: 1 }),
+      read(`decision:${project.key}`, null),
+    ]);
+    if (recipes.length || tests.length || decision) keys.push(project.key);
+  }
+  return keys;
+}
+
+async function syncAll() {
+  const current = await connection();
+  if (!current?.connectionId) return { skipped: "not connected" };
+  await write(STATUS_KEY, { accepted: 0, rejected: 0, removed: 0, errors: [], startedAt: new Date().toISOString() });
+  const results = [];
+  for (const projectKey of await projectsWithPicoloData()) {
+    try {
+      results.push(await syncProject(projectKey));
+    } catch (error) {
+      console.error("graph sync failed", projectKey, error.message);
+      await recordStatus({ errors: [`${projectKey}: ${error.message}`] });
+    }
+  }
+  await recordStatus({ lastFullSyncAt: new Date().toISOString(), projects: results.length });
+  console.log("graph sync done", results.map(({ projectKey, sent, accepted, rejected, removed }) => ({ projectKey, sent, accepted, rejected, removed })));
+  return { projects: results.length, results };
+}
+
+// Small, frequent changes go on the queue so a resolver never waits on the graph.
+async function queueSync(kind, projectKey, detail, accountId) {
+  try {
+    if (!(await connection())?.connectionId) return;
+    const { startJob } = require("./jobs");
+    await startJob("graphSync", { kind, projectKey, ...detail }, accountId || "", { concurrencyKey: `graphSync:${projectKey}` });
+  } catch (error) {
+    console.warn("graph sync not queued", error.message);
+  }
+}
+
+async function runQueuedSync(input) {
+  if (input.kind === "all") return syncAll();
+  return syncProject(input.projectKey, { only: input });
+}
+
+// ---------- connection lifecycle and scheduled refresh ----------
+
+async function onConnectionChange(request) {
+  const body = request?.body || request || {};
+  const connectionId = body.connectionId || "";
+  if (body.action === "DELETED") {
+    await setConnection(null);
+    return { success: true };
+  }
+  if (!connectionId) return { success: false, message: "Teamwork Graph did not send a connection id." };
+  const existing = await connection();
+  const rootTaskId = existing?.connectionId === connectionId && existing.rootTaskId ? existing.rootTaskId : crypto.randomUUID();
+  await setConnection({ connectionId, name: body.name || "Picolo", rootTaskId, connectedAt: new Date().toISOString() });
+  await write(`graph:task:${rootTaskId}`, { connectionId, taskType: types.FORGE_TASK_TYPES.ENTITY_INGESTION_FULL, createdAt: new Date().toISOString() });
+  const scheduled = await twg.scheduleOrUpdateTask({
+    connectionId,
