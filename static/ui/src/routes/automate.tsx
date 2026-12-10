@@ -584,3 +584,62 @@ function RecipeRow({ recipe, projectKey, onEdit, onChanged }: { recipe: Recipe; 
           {previews.map((preview) => (
             <div key={preview.issueKey} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
+                <IssueLink issueKey={preview.issueKey} summary={preview.summary} />
+                <Badge tone={STATUS_TONE[preview.status]}>{preview.status}</Badge>
+              </div>
+              {preview.reason ? <p className="text-xs text-muted-foreground">{preview.reason}</p> : null}
+              <StepList steps={preview.steps} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function StepList({ steps }: { steps: RunStep[] }) {
+  return (
+    <ol className="flex flex-col gap-1 text-sm">
+      {steps.map((step) => (
+        <li key={step.id} className="flex flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={STATUS_TONE[step.status]}>{step.status}</Badge>
+            <span>{step.action}</span>
+            {step.input ? <span className="truncate text-xs text-muted-foreground">{summarizeInput(step.input)}</span> : null}
+          </div>
+          {step.error ? <p className="text-xs text-destructive">{step.error}</p> : null}
+          {step.reason ? <p className="text-xs text-muted-foreground">{step.reason}</p> : null}
+          {step.output && typeof step.output === "object" && "body" in (step.output as Record<string, unknown>) ? (
+            <p className="whitespace-pre-wrap text-xs text-muted-foreground">{String((step.output as Record<string, unknown>).body).slice(0, 600)}</p>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function RunRow({ run, open: initiallyOpen = false }: { run: Run; open?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  return (
+    <div className="flex flex-col gap-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Badge tone={STATUS_TONE[run.status]}>{run.status}</Badge>
+        <button type="button" className="font-medium" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          {run.recipeName}
+        </button>
+        <IssueLink issueKey={run.issueKey} />
+        <span className="text-xs text-muted-foreground">
+          {run.eventType} · {when(run.startedAt)} · {duration(run.activeMs)}
+        </span>
+      </div>
+      {open ? (
+        <div className="flex flex-col gap-1 pl-2">
+          {run.condition ? <p className="text-xs text-muted-foreground">{`Condition: ${run.condition.answer ? "yes" : "no"}. ${run.condition.reason}`}</p> : null}
+          {run.reason ? <p className="text-xs text-muted-foreground">{run.reason}</p> : null}
+          {run.error ? <p className="text-xs text-destructive">{run.error}</p> : null}
+          <StepList steps={run.steps} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
