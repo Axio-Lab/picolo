@@ -359,3 +359,64 @@ async function syncProject(projectKey, { only } = {}) {
   const current = await connection();
   if (!current?.connectionId) return { skipped: "not connected" };
   const key = jira.asProjectKey(projectKey);
+  const audience = await projectAudience(key, current.connectionId);
+  if (!audience.length) {
+    await recordStatus({ errors: [`${key}: no one can browse this project, so nothing was shared.`] });
+    return { skipped: "no audience" };
+  }
+  const site = await jira.siteUrl("app");
+  const objects = [];
+  const stale = [];
+
+  if (!only || only.kind === "playbook") {
+    // Drafts are not how the team works yet, so only published and paused playbooks are shared.
+    const recipes = only?.recipeId
+      ? [await getItem("recipe", key, only.recipeId)].filter(Boolean)
+      : await listItems("recipe", key, { max: 100 });
+    for (const recipe of recipes) {
+      if (recipe.status === "draft") stale.push(`picolo-playbook-${recipe.id}`);
+      else objects.push(await playbookObject(recipe, site, audience));
+    }
+    if (only?.recipeId && !recipes.length) stale.push(`picolo-playbook-${only.recipeId}`);
+  }
+
+  if (!only || only.kind === "tests") {
+    const tests = await listItems("test", key, { max: 3000 });
+    const byIssue = {};
+    for (const test of tests) if (test.issueKey) (byIssue[test.issueKey] = byIssue[test.issueKey] || []).push(test);
+    const issueKeys = only?.issueKey ? [jira.asIssueKey(only.issueKey)] : Object.keys(byIssue);
+    for (const issueKey of issueKeys) {
+      if (byIssue[issueKey]?.length) objects.push(await testPlanObject(key, issueKey, byIssue[issueKey], site, audience));
+      else stale.push(`picolo-tests-${issueKey}`);
+    }
+  }
+
+  if (!only || only.kind === "decision") {
+    const decision = await read(`decision:${key}`, null);
+    if (decision?.verdict) objects.push(await decisionObject(decision, site, audience));
+  }
+
+  const pushed = objects.length ? await pushObjects(current.connectionId, objects) : { accepted: 0, rejected: 0, errors: [] };
+  let removed = 0;
+  if (stale.length) {
+    try {
+      removed = (await removeObjects(current.connectionId, stale)).removed;
+    } catch (error) {
+      // Deleting an object the graph never had is not worth surfacing to admins.
+      console.warn("graph delete skipped", stale.length, error.message);
+    }
+  }
+  await recordStatus({
+    accepted: pushed.accepted,
+    rejected: pushed.rejected,
+    removed,
+    errors: pushed.errors.map((error) => `${key}: ${error}`),
+    ...(pushed.accepted ? { lastObjectId: objects[objects.length - 1].id } : {}),
+  });
+  return { projectKey: key, sent: objects.length, ...pushed, removed };
+}
+
+async function projectsWithPicoloData() {
+  const projects = await jira.listProjects("app");
+  const keys = [];
+  for (const project of projects) {
