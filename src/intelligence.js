@@ -104,3 +104,56 @@ async function askContext({ projectKey, issueKey, question }, ctx) {
     ? {
         action: result.proposal.action,
         input: Object.fromEntries((result.proposal.input || []).map((pair) => [pair.name, pair.value])),
+        summary: result.proposal.summary,
+      }
+    : null;
+  return {
+    answer: result.answer,
+    citations: (result.citations || []).filter((citation) => known.has(citation)),
+    confidence: result.confidence,
+    followUps: (result.followUps || []).slice(0, 3),
+    proposal,
+    sources: sources.map((source) => ({ key: source.key, summary: source.summary, status: source.status })),
+  };
+}
+
+const DRAFT_KINDS = {
+  story: "a user story with a clear summary, the user need, and acceptance criteria as a numbered list",
+  acceptance: "acceptance criteria for the work item as a numbered list of testable statements",
+  releaseNotes: "customer-facing release notes grouped into New, Improved, and Fixed, from the completed work items",
+  standup: "a standup update: done since yesterday, in progress, and blocked, naming work item keys",
+  bugReport: "a complete bug report with steps to reproduce, expected result, actual result, and environment",
+};
+
+async function draftContent({ projectKey, issueKey, kind, prompt: extra, version }, ctx) {
+  const key = jira.asProjectKey(projectKey);
+  const goal = DRAFT_KINDS[kind] || DRAFT_KINDS.story;
+  let material = [];
+  if (issueKey) material.push(await issueBrief(ctx.actor, issueKey, 10));
+  if (kind === "releaseNotes") {
+    const jql = version
+      ? `project = ${key} AND fixVersion = ${jira.jqlString(version)} AND statusCategory = Done`
+      : `project = ${key} AND resolved >= -14d`;
+    material = material.concat(await jira.searchIssues(ctx.actor, jql, { max: 60 }));
+  }
+  if (kind === "standup") {
+    material = material.concat(
+      await jira.searchIssues(ctx.actor, `project = ${key} AND updated >= -1d ORDER BY status`, { max: 60 }),
+    );
+  }
+  const result = await llm.generate({
+    tier: "fast",
+    timeoutMs: ctx.aiBudgetMs || 22000,
+    maxTokens: 3000,
+    system: `Write ${goal}. Use only facts from the data; leave a clearly marked TODO where information is missing.`,
+    prompt: [extra ? `Instructions from the person: ${jira.plain(extra, 2000)}` : "", llm.data("work items", material)].filter(Boolean).join("\n\n"),
+    schema: {
+      type: "object",
+      properties: { title: { type: "string" }, body: { type: "string" } },
+      required: ["title", "body"],
+    },
+  });
+  return { kind: kind || "story", title: result.title, body: result.body, basedOn: material.map((item) => item.key).filter(Boolean) };
+}
+
+module.exports = { askContext, draftContent, DRAFT_KINDS };
