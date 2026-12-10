@@ -467,3 +467,62 @@ function RecipeEditor({
         {draft.assumptions.length ? (
           <div className="rounded-md border border-warning p-3 text-sm">
             <p className="font-medium">Check these assumptions</p>
+            <ul className="mt-1 list-disc pl-5">
+              {draft.assumptions.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <p className="text-xs text-muted-foreground">
+          {"Variables: {{issue.key}}, {{issue.summary}}, {{issue.type}}, {{issue.reporterId}}, {{trigger.actor}}, {{steps.<id>.<field>}}."}
+        </p>
+        <div className="flex gap-2">
+          <Button disabled={!draft.steps.length} loading={pendingName === "saveRecipe"} onClick={() => void save()}>
+            Save draft
+          </Button>
+          <Button variant="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RecipeRow({ recipe, projectKey, onEdit, onChanged }: { recipe: Recipe; projectKey: string; onEdit: () => void; onChanged: () => void }) {
+  const { pendingName, run } = useAction();
+  const [issue, setIssue] = useState("");
+  const [previews, setPreviews] = useState<Preview[] | null>(null);
+  const [lastRun, setLastRun] = useState<Run | null>(null);
+  const stats = recipe.stats;
+
+  async function setStatus(status: string) {
+    const response = await run("setRecipeStatus", { projectKey, recipeId: recipe.id, status }, {
+      key: `status:${recipe.id}`,
+      success: status === "published" ? "Published. Picolo now acts on matching tickets as you." : "Recipe paused.",
+    });
+    if (response.ok) onChanged();
+  }
+
+  async function backtest() {
+    const response = await run<{ previews: Preview[] }>("backtestRecipe", { projectKey, recipeId: recipe.id, sample: 3 }, { job: true, key: `backtest:${recipe.id}` });
+    if (response.ok && response.result) setPreviews(response.result.previews);
+  }
+
+  async function runNow() {
+    const response = await run<Run>("runRecipe", { projectKey, recipeId: recipe.id, issueKey: issue }, { job: true, key: `run:${recipe.id}` });
+    if (response.ok && response.result) setLastRun(response.result);
+    onChanged();
+  }
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex max-w-prose flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium">{recipe.name}</span>
+            <Badge tone={STATUS_TONE[recipe.status]}>{recipe.status}</Badge>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {triggerText(recipe)} · {recipe.steps.length} steps
