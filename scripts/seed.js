@@ -248,3 +248,65 @@ Environment: production, web, all browsers.`,
     status: "To Do",
     sprint: true,
     description: `It takes ages to load sometimes.`,
+  },
+  {
+    ref: "largeorder",
+    type: "Bug",
+    summary: "Error when placing a big order",
+    priority: "Medium",
+    status: "To Do",
+    description: `A customer said they got an error when ordering lots of things at once.`,
+  },
+  {
+    ref: "typo",
+    type: "Bug",
+    summary: "Typo on returns page: 'recieve' should be 'receive'",
+    priority: "Low",
+    status: "To Do",
+    release: true,
+    description: `Steps to reproduce:
+
+1. Open /returns.
+
+Expected result: "You will receive a refund within 5 days."
+
+Actual result: "You will recieve a refund within 5 days."`,
+  },
+];
+
+const LINKS = [{ type: "Blocks", from: "sdk", to: "guest" }];
+
+const REQUESTS = [
+  {
+    summary: "Password reset email never arrives",
+    description: "I clicked Forgot password three times this morning and nothing has come through. I checked spam. My email is on the account. Can you help me get back in?",
+  },
+  {
+    summary: "Locked out after too many login attempts",
+    description: "I typed my password wrong a few times and now it says my account is locked. I need to place an order today, please unlock it or reset my password.",
+  },
+  {
+    summary: "Password reset link says it has expired",
+    description: "The reset link in the email says it has expired even though I opened it straight away. Please send a new one.",
+  },
+  {
+    summary: "Where is my order #10482?",
+    description: "My order #10482 was due on Monday and tracking has not updated for five days. Can you tell me where it is?",
+  },
+  {
+    summary: "Refund for a damaged item",
+    description: "The glass vase in order #10511 arrived broken. I have photos. I would like a refund rather than a replacement.",
+  },
+  {
+    summary: "Charged twice for one order",
+    description: "My card statement shows two payments of $84.20 for order #10533 on the same day. Please refund the duplicate payment.",
+  },
+];
+
+// ---------- steps ----------
+
+async function ensureProject({ key, name, typeKey, template, leadAccountId }) {
+  try {
+    const project = await api(`/rest/api/3/project/${key}`);
+    console.log(`Project ${key} exists (${project.name}).`);
+    return project;
