@@ -436,3 +436,65 @@ async function seedService(me) {
   try {
     desks = (await api("/rest/servicedeskapi/servicedesk")).values || [];
   } catch (error) {
+    console.warn(`Jira Service Management is not available on ${site}: ${error.message.slice(0, 120)}`);
+    console.warn("Add Jira Service Management to the site, then rerun to seed support requests.");
+    return;
+  }
+  let desk = desks.find((item) => item.projectKey === serviceKey);
+  if (!desk) {
+    const project = await ensureProject({
+      key: serviceKey,
+      name: "Shopfront Support",
+      typeKey: "service_desk",
+      template: "com.atlassian.servicedesk:simplified-external-service-desk",
+      leadAccountId: me.accountId,
+    });
+    if (!project) {
+      console.log(`Would create ${REQUESTS.length} customer requests in ${serviceKey}.`);
+      return;
+    }
+    desks = (await api("/rest/servicedeskapi/servicedesk")).values || [];
+    desk = desks.find((item) => item.projectKey === serviceKey);
+    if (!desk) throw new Error(`Created ${serviceKey} but it is not listed as a service desk yet. Rerun in a minute.`);
+  }
+  if (!apply) {
+    console.log(`Would create up to ${REQUESTS.length} customer requests in ${desk.projectKey}.`);
+    return;
+  }
+  const seeded = await existingSeeded(desk.projectKey);
+  const { values: types = [] } = await api(`/rest/servicedeskapi/servicedesk/${desk.id}/requesttype`);
+  let requestType = null;
+  for (const type of types) {
+    const { requestTypeFields = [] } = await api(`/rest/servicedeskapi/servicedesk/${desk.id}/requesttype/${type.id}/field`);
+    const ids = requestTypeFields.map((field) => field.fieldId);
+    const blocking = requestTypeFields.filter((field) => field.required && !["summary", "description"].includes(field.fieldId));
+    if (ids.includes("summary") && ids.includes("description") && !blocking.length) {
+      requestType = type;
+      break;
+    }
+  }
+  if (!requestType) throw new Error(`No request type in ${desk.projectKey} accepts just a summary and description.`);
+  console.log(`Raising requests in ${desk.projectKey} as "${requestType.name}".`);
+  for (const request of REQUESTS) {
+    if (seeded[request.summary]) continue;
+    const created = await api("/rest/servicedeskapi/request", {
+      method: "POST",
+      body: { serviceDeskId: desk.id, requestTypeId: requestType.id, requestFieldValues: { summary: request.summary, description: request.description } },
+    });
+    await api(`/rest/api/3/issue/${created.issueKey}`, { method: "PUT", body: { update: { labels: [{ add: SEED_LABEL }] } } });
+    console.log(`  ${created.issueKey}  ${request.summary}`);
+  }
+}
+
+async function main() {
+  const me = await api("/rest/api/3/myself");
+  console.log(`Site ${site} as ${me.displayName}. ${apply ? "Creating data." : "Preview only. Add --yes to create."}`);
+  await seedSoftware(me);
+  if (!skipService) await seedService(me);
+  console.log("Done.");
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});
