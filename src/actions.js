@@ -226,3 +226,60 @@ const ACTIONS = {
             reproducible: { type: "boolean" },
             suggestedPriority: { type: "string", enum: ["Highest", "High", "Medium", "Low", "Lowest"] },
             priorityReason: { type: "string" },
+            duplicates: {
+              type: "array",
+              items: { type: "object", properties: { key: { type: "string" }, why: { type: "string" } }, required: ["key", "why"] },
+            },
+            comment: { type: "string", description: "A comment for the reporter asking for exactly what is missing." },
+          },
+          required: ["missing", "reproducible", "suggestedPriority", "priorityReason", "duplicates", "comment"],
+        },
+      });
+      const allowed = new Set(similar.map((item) => item.key));
+      result.duplicates = (result.duplicates || []).filter((item) => allowed.has(item.key));
+      return result;
+    },
+  },
+  summarizeIssue: {
+    kind: "ai",
+    description: "Summarize a work item's state and the next steps.",
+    inputs: { issueKey: "Work item key" },
+    run: async (input, ctx) =>
+      llm.generate({
+        tier: "fast",
+        timeoutMs: ctx.aiBudgetMs || 40000,
+        system: "Summarize the work item for a teammate who has not read it. Name blockers and the next concrete step.",
+        prompt: llm.data("work item", await issueBrief(ctx.actor, input.issueKey, 15)),
+        schema: {
+          type: "object",
+          properties: { summary: { type: "string" }, nextSteps: { type: "array", items: { type: "string" } } },
+          required: ["summary", "nextSteps"],
+        },
+      }),
+  },
+  draftTestCases: {
+    kind: "ai",
+    description: "Draft test cases for a work item. Drafts are not saved.",
+    inputs: { projectKey: "Project key", issueKey: "Work item key" },
+    run: (input, ctx) => quality.generateTestCases({ ...input, fast: true }, ctx),
+  },
+
+  addComment: {
+    kind: "write",
+    description: "Comment on a work item. On service requests, visibility public replies to the customer; internal is team only.",
+    inputs: { issueKey: "Work item key", body: "Comment text", visibility: "public or internal" },
+    run: async (input, ctx) => {
+      const body = jira.plain(input.body, 30000).trim();
+      if (!body) throw new Error("The comment is empty.");
+      if (await jira.isServiceProject(ctx.actor, input.issueKey)) {
+        return jira.requestComment(ctx.actor, input.issueKey, body, input.visibility === "public");
+      }
+      return jira.addComment(ctx.actor, input.issueKey, body);
+    },
+  },
+  transitionIssue: {
+    kind: "write",
+    description: "Move a work item to a status, optionally with a comment.",
+    inputs: { issueKey: "Work item key", status: "Target status name", comment: "Optional comment" },
+    run: (input, ctx) => jira.transitionIssue(ctx.actor, input.issueKey, input.status, input.comment),
+  },
