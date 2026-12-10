@@ -276,3 +276,58 @@ function AgentEditor({ agent, onCancel, onSaved }: { agent: Partial<Agent>; onCa
   useEffect(() => {
     void run<CatalogAction[]>("listActions", {}, { quiet: true }).then((response) => response.ok && setCatalog(response.result || []));
   }, []);
+
+  function toggle(name: string) {
+    const tools = new Set(draft.tools || []);
+    if (tools.has(name)) tools.delete(name);
+    else tools.add(name);
+    setDraft({ ...draft, tools: [...tools] });
+  }
+
+  async function save() {
+    const response = await run<Agent>("saveAgentDefinition", draft, { success: "Agent saved." });
+    if (response.ok && response.result) onSaved(response.result);
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-md border border-border p-3">
+      <Field label="Name" htmlFor="agent-name">
+        <Input id="agent-name" value={draft.name || ""} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+      </Field>
+      <Field label="Instructions" htmlFor="agent-instructions" hint="Describe the process the way you would brief a new teammate.">
+        <Textarea id="agent-instructions" value={draft.instructions || ""} onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} />
+      </Field>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm font-medium">Tools</legend>
+        <div className="grid gap-2 md:grid-cols-2">
+          {catalog.map((action) => (
+            <label key={action.name} className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1 h-5 w-5" checked={(draft.tools || []).includes(action.name)} onChange={() => toggle(action.name)} />
+              <span>
+                {`${action.name} `}
+                <span className="text-xs text-muted-foreground">{`(${action.kind}) ${action.description}`}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <Dropdown
+        label="Changes"
+        value={draft.writePolicy || "approve"}
+        onChange={(writePolicy) => setDraft({ ...draft, writePolicy: writePolicy as Agent["writePolicy"] })}
+        options={[
+          { value: "approve", label: "Propose changes for approval" },
+          { value: "auto", label: "Make changes immediately" },
+        ]}
+      />
+      <div className="flex gap-2">
+        <Button loading={pendingName === "saveAgentDefinition"} onClick={() => void save()}>
+          Save agent
+        </Button>
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
