@@ -118,3 +118,64 @@ async function setConnection(value) {
   await write(CONNECTION_KEY, value);
 }
 
+async function appLink(site, path = "") {
+  try {
+    const context = forgeApi.getAppContext();
+    return `${site}/jira/apps/${context.appAri.appId}/${context.environmentAri.environmentId}${path}`;
+  } catch (error) {
+    return `${site}/jira/apps`;
+  }
+}
+
+// Teamwork Graph only honours USER principals it can resolve, so each viewer is mapped to their Atlassian account first.
+async function mapViewers(connectionId, ids) {
+  const now = Date.now();
+  for (let index = 0; index < ids.length; index += BATCH) {
+    const directMappings = ids.slice(index, index + BATCH).map((accountId) => ({ externalId: accountId, accountId, updateSequenceNumber: now, updatedAt: now }));
+    const response = await twg.mapUsers({ connectionId, directMappings });
+    if (!response.success) throw new Error(response.error || "Teamwork Graph did not map the project's users.");
+  }
+}
+
+// Objects are visible only to people who can browse the project in Jira.
+async function projectAudience(projectKey, connectionId) {
+  const cacheKey = `graph:audience:${projectKey}`;
+  const cached = await read(cacheKey, null);
+  if (cached && cached.connectionId === connectionId && Date.now() - cached.at < AUDIENCE_TTL_MS) return cached.ids;
+  const ids = [];
+  for (let startAt = 0; startAt < 2000; startAt += 1000) {
+    const page = await jira.call(
+      "app",
+      route`/rest/api/3/user/permission/search?projectKey=${projectKey}&permissions=BROWSE_PROJECTS&maxResults=1000&startAt=${startAt}`,
+    );
+    const users = Array.isArray(page) ? page : [];
+    for (const user of users) if (user.accountType === "atlassian" && user.active !== false) ids.push(user.accountId);
+    if (users.length < 1000) break;
+  }
+  await mapViewers(connectionId, ids);
+  await write(cacheKey, { ids, connectionId, at: Date.now() });
+  return ids;
+}
+
+function documentObject({ id, title, text, url, createdAt, updatedAt, issueKeys, audience, labels }) {
+  const at = updatedAt || new Date().toISOString();
+  const object = {
+    schemaVersion: "1.0",
+    id,
+    updateSequenceNumber: Date.now(),
+    displayName: jira.plain(title, 250),
+    description: jira.plain(text, 500),
+    url,
+    createdAt: createdAt || at,
+    lastUpdatedAt: at,
+    permissions: [{ accessControls: [{ principals: audience.map((accountId) => ({ type: "USER", id: accountId })) }] }],
+    [DOCUMENT]: {
+      type: { category: "DOCUMENT", mimeType: "text/plain", fileExtension: "txt" },
+      content: { mimeType: "text/plain", text: jira.plain(text, 30000) },
+      labels: labels || [],
+    },
+  };
+  const keys = [...new Set((issueKeys || []).filter(Boolean))].slice(0, 50);
+  if (keys.length) object.associations = { lastUpdatedAt: at, set: [{ associationType: "issueIdOrKeys", values: keys }] };
+  return object;
+}
