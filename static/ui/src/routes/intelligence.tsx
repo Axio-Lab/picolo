@@ -177,3 +177,63 @@ function DraftCard() {
     if (!draft || !target) return;
     const response = await run("executeProposal", { action: "addComment", input: { issueKey: target, body: draft.body, visibility: "internal" } }, { key: "comment", success: `Comment added to ${target}.` });
     if (response.ok) setCreated(target);
+  }
+
+  const needsIssue = KINDS.find((item) => item.value === kind)?.needsIssue;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Draft</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="grid gap-3 md:grid-cols-3">
+          <Dropdown label="What to write" value={kind} onChange={setKind} options={KINDS.map((item) => ({ value: item.value, label: item.label }))} />
+          <Field label={needsIssue ? "Work item" : "Work item (optional)"} htmlFor="draft-issue">
+            <Input id="draft-issue" value={target} placeholder="PROJ-12" onChange={(event) => setTarget(event.target.value.toUpperCase())} />
+          </Field>
+          {kind === "releaseNotes" ? (
+            <Field label="Fix version (optional)" htmlFor="draft-version" hint="Empty uses work resolved in the last 14 days.">
+              <Input id="draft-version" value={version} onChange={(event) => setVersion(event.target.value)} />
+            </Field>
+          ) : null}
+        </div>
+        <Field label="Instructions (optional)" htmlFor="draft-prompt">
+          <Textarea id="draft-prompt" value={prompt} placeholder="Customers can reset a password from the login page..." onChange={(event) => setPrompt(event.target.value)} />
+        </Field>
+        <div>
+          <Button disabled={!projectKey || (needsIssue && !target)} loading={pendingName === "draftContent"} onClick={() => void generate()}>
+            Write draft
+          </Button>
+        </div>
+        {draft ? (
+          <div className="flex flex-col gap-2 border-t border-border pt-3">
+            <Input value={draft.title} aria-label="Title" onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
+            <Textarea className="min-h-64" value={draft.body} aria-label="Body" onChange={(event) => setDraft({ ...draft, body: event.target.value })} />
+            {draft.basedOn.length ? <p className="text-xs text-muted-foreground">{`Based on ${draft.basedOn.slice(0, 12).join(", ")}${draft.basedOn.length > 12 ? "..." : ""}`}</p> : null}
+            <RequireCap cap="write">
+              <div className="flex flex-wrap items-end gap-2">
+                {["story", "bugReport"].includes(kind) ? (
+                  <>
+                    <div className="w-40">
+                      <Input value={issueType} aria-label="Work item type" onChange={(event) => setIssueType(event.target.value)} />
+                    </div>
+                    <Button loading={pendingName === "create"} onClick={() => void createItem()}>
+                      {`Create ${issueType}`}
+                    </Button>
+                  </>
+                ) : null}
+                {target ? (
+                  <Button variant="secondary" loading={pendingName === "comment"} onClick={() => void comment()}>
+                    {`Add as internal comment on ${target}`}
+                  </Button>
+                ) : null}
+              </div>
+            </RequireCap>
+            {created ? <IssueLink issueKey={created} /> : null}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
