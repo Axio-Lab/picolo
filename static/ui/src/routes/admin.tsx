@@ -360,3 +360,63 @@ export function AdminPage() {
                     </tr>
                   ))}
                 </tbody>
+              </table>
+            </div>
+          ) : null}
+          {auditPage > 0 || auditMore ? (
+            <div className="flex items-center justify-between gap-3">
+              <Button variant="secondary" size="sm" disabled={auditPage === 0 || pendingName === "getAudit"} onClick={() => void loadAudit(auditPage - 1, auditCursors)}>
+                Previous
+              </Button>
+              <span className="text-xs text-muted-foreground">Page {auditPage + 1}</span>
+              <Button variant="secondary" size="sm" disabled={!auditMore || pendingName === "getAudit"} onClick={() => void loadAudit(auditPage + 1, auditCursors)}>
+                Next
+              </Button>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+    </Page>
+  );
+}
+
+function RolesCard({
+  settings,
+  assignments,
+  onSaveDefault,
+  onChanged,
+}: {
+  settings: Settings | null;
+  assignments: Assignment[];
+  onSaveDefault: (role: string) => void;
+  onChanged: () => void;
+}) {
+  const { pendingName, run } = useAction();
+  const [query, setQuery] = useState("");
+  const [users, setUsers] = useState<User[]>([]);
+  const [chosen, setChosen] = useState<User | null>(null);
+  const [role, setRole] = useState("developer");
+  const roleOptions = (settings?.roles.all || []).map((item) => ({ value: item, label: item }));
+
+  async function search() {
+    const response = await run<User[]>("searchUsers", { query }, { key: "searchUsers" });
+    if (response.ok) setUsers(response.result || []);
+  }
+
+  async function assign(accountId: string, value: string) {
+    const response = await run("setUserRole", { accountId, role: value }, { key: `role:${accountId}`, success: "Role saved." });
+    if (response.ok) {
+      setChosen(null);
+      setUsers([]);
+      setQuery("");
+      onChanged();
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Roles</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="max-w-prose text-sm text-muted-foreground">
