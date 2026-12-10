@@ -283,3 +283,60 @@ const ACTIONS = {
     inputs: { issueKey: "Work item key", status: "Target status name", comment: "Optional comment" },
     run: (input, ctx) => jira.transitionIssue(ctx.actor, input.issueKey, input.status, input.comment),
   },
+  assignIssue: {
+    kind: "write",
+    description: "Assign a work item. assignee is an accountId, reporter, actor (who triggered it), or unassigned.",
+    inputs: { issueKey: "Work item key", assignee: "accountId, reporter, actor, or unassigned" },
+    run: async (input, ctx) => {
+      let accountId = input.assignee;
+      if (accountId === "unassigned") accountId = null;
+      else if (accountId === "reporter") accountId = (await jira.getIssue(ctx.actor, input.issueKey, { comments: 0 })).reporter?.accountId;
+      else if (accountId === "actor") accountId = ctx.triggerActor || ctx.accountId;
+      return jira.assignIssue(ctx.actor, input.issueKey, accountId);
+    },
+  },
+  setPriority: {
+    kind: "write",
+    description: "Set a work item's priority by name.",
+    inputs: { issueKey: "Work item key", priority: "Priority name" },
+    run: (input, ctx) => jira.updateIssue(ctx.actor, input.issueKey, { priority: input.priority }),
+  },
+  addLabels: {
+    kind: "write",
+    description: "Add labels to a work item.",
+    inputs: { issueKey: "Work item key", labels: "Comma-separated labels" },
+    run: (input, ctx) => jira.updateIssue(ctx.actor, input.issueKey, { labelsToAdd: list(input.labels) }),
+  },
+  createIssue: {
+    kind: "write",
+    description: "Create a work item.",
+    inputs: { projectKey: "Project key", issueType: "Issue type name", summary: "Summary", description: "Description" },
+    run: (input, ctx) => jira.createIssue(ctx.actor, input),
+  },
+  linkIssues: {
+    kind: "write",
+    description: "Link two work items.",
+    inputs: { fromKey: "Work item key", toKey: "Work item key", linkType: "Link type name, such as Relates or Duplicate" },
+    run: (input, ctx) => jira.linkIssues(ctx.actor, input),
+  },
+  saveTestCases: {
+    kind: "write",
+    description: "Save test cases against a work item.",
+    inputs: { projectKey: "Project key", issueKey: "Work item key", tests: "Array of tests" },
+    run: (input, ctx) => quality.saveTestCases(input, ctx),
+  },
+};
+
+function catalogForModel(allowed) {
+  return Object.entries(ACTIONS)
+    .filter(([name]) => !allowed || allowed.includes(name))
+    .map(([name, action]) => ({ name, kind: action.kind, description: action.description, inputs: action.inputs }));
+}
+
+async function runCatalogAction(name, input, ctx) {
+  const action = ACTIONS[name];
+  if (!action) throw new Error(`Unknown action ${name}.`);
+  return action.run(input || {}, ctx);
+}
+
+module.exports = { ACTIONS, catalogForModel, runCatalogAction, issueBrief, deliveryOf };
