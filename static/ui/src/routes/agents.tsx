@@ -164,3 +164,59 @@ export function AgentsPage() {
                       variant="ghost"
                       loading={pendingName === `delete:${item.id}`}
                       onClick={() => void run("deleteAgentDefinition", { agentId: item.id }, { key: `delete:${item.id}`, success: "Agent deleted." }).then(() => loadAgents())}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            {editing ? (
+              <AgentEditor
+                agent={editing}
+                onCancel={() => setEditing(null)}
+                onSaved={(saved) => {
+                  setEditing(null);
+                  setAgentId(saved.id);
+                  void loadAgents();
+                }}
+              />
+            ) : null}
+          </CardContent>
+        </Card>
+      </RequireCap>
+    </Page>
+  );
+}
+
+function RunView({ run: agentRun, projectKey, onChange }: { run: AgentRun; projectKey: string; onChange: (run: AgentRun) => void }) {
+  const { pendingName, run } = useAction();
+
+  async function decide(proposal: Proposal, approve: boolean) {
+    const response = await run<AgentRun>(
+      "decideProposal",
+      { projectKey, runId: agentRun.id, proposalId: proposal.id, approve },
+      { key: `${approve ? "approve" : "reject"}:${proposal.id}`, success: approve ? "Done in Jira." : "Rejected." },
+    );
+    if (response.ok && response.result) onChange(response.result);
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>{agentRun.agent}</CardTitle>
+          <Badge tone={STATUS_TONE[agentRun.status]}>{agentRun.status}</Badge>
+          {agentRun.issueKey ? <IssueLink issueKey={agentRun.issueKey} /> : null}
+        </div>
+        <p className="text-xs text-muted-foreground">{agentRun.goal}</p>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="max-w-prose whitespace-pre-wrap text-sm">{agentRun.answer}</p>
+        {agentRun.proposals.length ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm font-medium">Proposed changes</p>
+            {agentRun.proposals.map((proposal) => (
+              <div key={proposal.id} className="flex flex-col gap-2 rounded-md border border-border p-3">
+                <div className="flex items-center gap-2">
+                  <Badge tone={STATUS_TONE[proposal.status]}>{proposal.status}</Badge>
+                  <span className="text-sm font-medium">{proposal.action}</span>
