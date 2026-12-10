@@ -299,3 +299,63 @@ async function testPlanObject(projectKey, issueKey, tests, site, audience) {
   let summary = "";
   try {
     summary = (await jira.searchIssues("app", `key = ${issueKey}`, { fields: ["summary"], max: 1 }))[0]?.summary || "";
+  } catch (error) {
+    summary = "";
+  }
+  const passed = tests.filter((test) => test.lastStatus === "passed").length;
+  const failed = tests.filter((test) => test.lastStatus === "failed").length;
+  const defects = tests.map((test) => test.lastDefectKey).filter(Boolean);
+  return documentObject({
+    id: `picolo-tests-${issueKey}`,
+    title: `${issueKey} test plan: ${tests.length} tests, ${passed} passed, ${failed} failed`,
+    text: testPlanText(issueKey, summary, tests),
+    url: `${site}/browse/${issueKey}`,
+    createdAt: tests.map((test) => test.createdAt).sort()[0],
+    updatedAt: tests.map((test) => test.updatedAt || test.lastRunAt).filter(Boolean).sort().pop(),
+    issueKeys: [issueKey, ...defects],
+    audience,
+    labels: ["picolo", "test-plan", failed ? "failing" : "passing"],
+  });
+}
+
+function decisionText(decision) {
+  const list = (label, items) => (items?.length ? `${label}: ${items.map((item) => `${item.key} ${item.summary}`).join("; ")}` : "");
+  const delivery = decision.delivery || {};
+  const counts = decision.counts;
+  return [
+    `Picolo release decision for ${decision.projectKey}, ${decision.version ? `fix version ${decision.version}` : decision.scope || "current work"}: ${decision.verdict}`,
+    decision.summary,
+    counts ? `In scope: ${counts.inScope} work items, ${counts.covered} of ${counts.requirements} requirements have tests.` : "",
+    list("Blocking bugs", decision.lists?.blockingBugs),
+    list("Failing tests", decision.lists?.failing),
+    list("No tests", decision.lists?.untested),
+    delivery.pullRequests ? `Pull requests: ${delivery.pullRequests.open} open, ${delivery.pullRequests.merged} merged.` : "",
+    delivery.deployments ? `Deployments: ${delivery.deployments.successful} successful, ${delivery.deployments.failed} failed or rolled back.` : "",
+    decision.goals?.length ? `Moves goals: ${decision.goals.map((goal) => goal.name).join(", ")}.` : "",
+    `Decided ${decision.at}.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function decisionObject(decision, site, audience) {
+  const scope = decision.version ? decision.version.replace(/[^a-zA-Z0-9._-]/g, "-") : "current";
+  return documentObject({
+    id: `picolo-release-${decision.projectKey}-${scope}`,
+    title: `${decision.projectKey} ${decision.version || decision.scope}: ${decision.verdict}`,
+    text: decisionText(decision),
+    url: await appLink(site, "/"),
+    createdAt: decision.at,
+    updatedAt: decision.at,
+    issueKeys: decision.issueKeys || [],
+    audience,
+    labels: ["picolo", "release-decision", String(decision.verdict || "unknown").toLowerCase().replace(/\s+/g, "-")],
+  });
+}
+
+// ---------- sync ----------
+
+async function syncProject(projectKey, { only } = {}) {
+  const current = await connection();
+  if (!current?.connectionId) return { skipped: "not connected" };
+  const key = jira.asProjectKey(projectKey);
