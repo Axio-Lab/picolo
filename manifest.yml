@@ -1,0 +1,60 @@
+modules:
+  llm:
+    - key: picolo-llm
+      model:
+        - claude
+  jira:globalPage:
+    - key: picolo
+      resource: picolo-ui
+      resolver:
+        function: resolver
+      title: Picolo - AI operator for teams that lives in Jira.
+      icon: resource:picolo-ui;picolo.svg
+      layout: blank
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: rovo-action
+      handler: index.rovoAction
+    - key: ci-results
+      handler: index.ciResults
+    - key: job-runner
+      handler: index.runJob
+      timeoutSeconds: 900
+    - key: jira-events
+      handler: index.onJiraEvent
+    - key: graph-connect
+      handler: index.onConnectionChange
+    - key: graph-task
+      handler: index.graphTask
+      timeoutSeconds: 900
+  trigger:
+    - key: picolo-jira-events
+      function: jira-events
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:assigned:issue
+        - avi:jira:commented:issue
+      filter:
+        ignoreSelf: false
+  webtrigger:
+    - key: ci-results-hook
+      function: ci-results
+  consumer:
+    - key: job-consumer
+      queue: picolo-jobs
+      function: job-runner
+  action:
+    - key: get-release-readiness
+      name: Get release readiness
+      function: rovo-action
+      actionVerb: GET
+      description: Score a Jira project or fix version as Ready, At risk, or Not ready from saved tests, latest results, and open bugs.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        version:
