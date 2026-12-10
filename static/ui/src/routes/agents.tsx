@@ -220,3 +220,59 @@ function RunView({ run: agentRun, projectKey, onChange }: { run: AgentRun; proje
                 <div className="flex items-center gap-2">
                   <Badge tone={STATUS_TONE[proposal.status]}>{proposal.status}</Badge>
                   <span className="text-sm font-medium">{proposal.action}</span>
+                  {typeof proposal.input.issueKey === "string" ? <IssueLink issueKey={proposal.input.issueKey} /> : null}
+                </div>
+                <p className="text-xs text-muted-foreground">{proposal.reason}</p>
+                <dl className="grid gap-1 text-sm">
+                  {Object.entries(proposal.input)
+                    .filter(([name]) => name !== "issueKey")
+                    .map(([name, value]) => (
+                      <div key={name} className="flex gap-2">
+                        <dt className="w-24 shrink-0 text-muted-foreground">{name}</dt>
+                        <dd className="whitespace-pre-wrap break-words">{show(value)}</dd>
+                      </div>
+                    ))}
+                </dl>
+                {proposal.error ? <p className="text-xs text-destructive">{proposal.error}</p> : null}
+                {proposal.status === "proposed" ? (
+                  <RequireCap cap="write">
+                    <div className="flex gap-2">
+                      <Button loading={pendingName === `approve:${proposal.id}`} onClick={() => void decide(proposal, true)}>
+                        Approve
+                      </Button>
+                      <Button variant="secondary" loading={pendingName === `reject:${proposal.id}`} onClick={() => void decide(proposal, false)}>
+                        Reject
+                      </Button>
+                    </div>
+                  </RequireCap>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <details className="text-sm">
+          <summary className="cursor-pointer text-muted-foreground">{`${agentRun.turns.length} steps`}</summary>
+          <ol className="mt-2 flex flex-col gap-2">
+            {agentRun.turns.map((turn, index) => (
+              <li key={index} className="flex flex-col gap-0.5 border-t border-border pt-2">
+                <span>{`${index + 1}. ${turn.thought}`}</span>
+                <span className="text-xs text-muted-foreground">{`${turn.action} ${show(turn.input).slice(0, 200)}`}</span>
+                {turn.error ? <span className="text-xs text-destructive">{turn.error}</span> : null}
+                {turn.result ? <span className="text-xs text-muted-foreground">{turn.result.slice(0, 300)}</span> : null}
+              </li>
+            ))}
+          </ol>
+        </details>
+      </CardContent>
+    </Card>
+  );
+}
+
+function AgentEditor({ agent, onCancel, onSaved }: { agent: Partial<Agent>; onCancel: () => void; onSaved: (agent: Agent) => void }) {
+  const { pendingName, run } = useAction();
+  const [draft, setDraft] = useState<Partial<Agent>>(agent);
+  const [catalog, setCatalog] = useState<CatalogAction[]>([]);
+
+  useEffect(() => {
+    void run<CatalogAction[]>("listActions", {}, { quiet: true }).then((response) => response.ok && setCatalog(response.result || []));
+  }, []);
