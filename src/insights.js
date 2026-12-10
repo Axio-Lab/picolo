@@ -113,3 +113,60 @@ async function getInsights({ projectKey }, ctx) {
     automation,
     release: decision ? { verdict: decision.verdict, summary: decision.summary, at: decision.at, scope: decision.scope } : null,
   };
+}
+
+function ruleRecommendations(insights) {
+  const out = [];
+  const c = insights.flow.counts;
+  if (insights.release?.verdict === "Not ready") out.push({ risk: "Release is not ready", evidence: insights.release.summary, action: "Clear blocking bugs and failing tests before the release date." });
+  if (c.urgentBugs) out.push({ risk: "Urgent bugs open", evidence: `${c.urgentBugs} open bugs at High or Highest`, action: "Assign each urgent bug an owner today." });
+  if (c.staleInProgress) out.push({ risk: "Work is stuck", evidence: `${c.staleInProgress} in-progress items not updated for 7 days`, action: "Ask the assignees for a blocker or move them back to To Do." });
+  if (c.unassignedOpen) out.push({ risk: "Unowned work", evidence: `${c.unassignedOpen} open items have no assignee`, action: "Triage unassigned work in the next standup." });
+  if (c.bugsCreated14d !== null && c.bugsResolved14d !== null && c.bugsCreated14d > c.bugsResolved14d) {
+    out.push({ risk: "Bug inflow exceeds fixes", evidence: `${c.bugsCreated14d} bugs created vs ${c.bugsResolved14d} resolved in 14 days`, action: "Reserve capacity for bug fixing this sprint." });
+  }
+  if (insights.automation.failed30d) out.push({ risk: "Automations failing", evidence: `${insights.automation.failed30d} failed recipe runs in 30 days`, action: "Open Automate and fix or pause the failing recipes." });
+  return out.slice(0, 5);
+}
+
+async function getRecommendation({ projectKey }, ctx) {
+  const insights = await getInsights({ projectKey }, ctx);
+  if (!(await llm.isConfigured())) {
+    return { source: "rules", headline: "Recommendations from Picolo rules", items: ruleRecommendations(insights) };
+  }
+  const result = await llm.generate({
+    tier: "fast",
+    timeoutMs: ctx.aiBudgetMs || 20000,
+    system:
+      "You are a delivery lead. From the metrics, name the most important risks and one concrete action each. " +
+      "Every evidence line must quote a number from the metrics. Do not mention metrics that are null.",
+    prompt: llm.data("project metrics", {
+      counts: insights.flow.counts,
+      leadTime30d: insights.flow.leadTime30d,
+      sprint: insights.flow.sprint,
+      stale: insights.flow.lists.stale,
+      urgentBugs: insights.flow.lists.urgentBugs,
+      quality: insights.quality,
+      automation: insights.automation,
+      release: insights.release,
+    }),
+    schema: {
+      type: "object",
+      properties: {
+        headline: { type: "string" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { risk: { type: "string" }, evidence: { type: "string" }, action: { type: "string" } },
+            required: ["risk", "evidence", "action"],
+          },
+        },
+      },
+      required: ["headline", "items"],
+    },
+  });
+  return { source: "gemini", headline: result.headline, items: (result.items || []).slice(0, 5) };
+}
+
+module.exports = { projectMetrics, automationMetrics, getInsights, getRecommendation };
