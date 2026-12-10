@@ -526,3 +526,61 @@ function RecipeRow({ recipe, projectKey, onEdit, onChanged }: { recipe: Recipe; 
           </div>
           <span className="text-xs text-muted-foreground">
             {triggerText(recipe)} · {recipe.steps.length} steps
+            {recipe.condition ? ` · only if: ${recipe.condition.question}` : ""}
+          </span>
+        </div>
+        <RequireCap cap="build">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={onEdit}>
+              Edit
+            </Button>
+            <Button variant="secondary" loading={pendingName === `backtest:${recipe.id}`} onClick={() => void backtest()}>
+              Backtest
+            </Button>
+            {recipe.status === "published" ? (
+              <Button variant="secondary" loading={pendingName === `status:${recipe.id}`} onClick={() => void setStatus("paused")}>
+                Pause
+              </Button>
+            ) : (
+              <Button loading={pendingName === `status:${recipe.id}`} onClick={() => void setStatus("published")}>
+                Publish
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              loading={pendingName === `delete:${recipe.id}`}
+              onClick={() => void run("deleteRecipe", { projectKey, recipeId: recipe.id }, { key: `delete:${recipe.id}`, success: "Recipe deleted." }).then((response) => response.ok && onChanged())}
+            >
+              Delete
+            </Button>
+          </div>
+        </RequireCap>
+      </div>
+      {stats ? (
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+          <Stat label="Runs" value={stats.runs} />
+          <Stat label="Completed" value={stats.completed} />
+          <Stat label="Failed" value={stats.failed} />
+          <Stat label="Changes made" value={stats.writes} />
+          <Stat label="Time saved" value={duration(stats.timeSavedMs)} hint={recipe.baselineMs ? `vs ${duration(recipe.baselineMs)} by hand` : undefined} />
+        </div>
+      ) : null}
+      <RequireCap cap="write">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-40">
+            <Input value={issue} placeholder="PROJ-12" aria-label="Work item to run on" onChange={(event) => setIssue(event.target.value.toUpperCase())} />
+          </div>
+          <Button variant="secondary" loading={pendingName === `run:${recipe.id}`} onClick={() => void runNow()}>
+            Run now
+          </Button>
+          {recipe.status !== "published" ? <span className="text-xs text-muted-foreground">Drafts ask before every change.</span> : null}
+        </div>
+      </RequireCap>
+      {lastRun ? <RunRow run={lastRun} open /> : null}
+      {previews ? (
+        <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <p className="text-sm font-medium">Backtest on recent work items, no changes made</p>
+          {previews.length === 0 ? <Empty>No work items match this recipe yet.</Empty> : null}
+          {previews.map((preview) => (
+            <div key={preview.issueKey} className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
