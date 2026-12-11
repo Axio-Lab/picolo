@@ -476,3 +476,63 @@ modules:
       source:
         dir: skills/picolo-qa
       dependencies:
+        tools:
+          - generate-test-cases
+          - get-traceability
+          - get-release-readiness
+          - get-quality-trends
+    - key: picolo-service
+      source:
+        dir: skills/picolo-service
+      dependencies:
+        tools:
+          - classify-request
+          - draft-reply
+          - find-similar-issues
+          - add-comment
+          - transition-issue
+          - assign-issue
+          - list-recipes
+          - run-recipe
+    - key: picolo-devops
+      source:
+        dir: skills/picolo-devops
+      dependencies:
+        tools:
+          - get-release-readiness
+          - get-quality-trends
+          - get-pull-requests
+          - get-delivery-context
+          - get-linked-loom
+    - key: picolo-bug-audit
+      source:
+        dir: skills/picolo-bug-audit
+      dependencies:
+        tools:
+          - search-issues
+          - audit-bug
+          - find-similar-issues
+          - add-comment
+          - set-priority
+          - link-issues
+  rovo:agent:
+    - key: project-agent
+      name: Picolo Project
+      description: Reports progress, blockers, stale work, and release risk from live Jira data.
+      prompt: You are Picolo Project. Use your skills to report open work, blockers, and the release verdict, citing work item keys. Do not change Jira unless the user asks.
+      skills:
+        - picolo-project
+      conversationStarters:
+        - What is blocking this project?
+        - Is this release ready?
+        - Write today's standup update
+    - key: qa-agent
+      name: Picolo QA
+      description: Drafts tests, finds coverage gaps, and scores release readiness.
+      prompt: You are Picolo QA. Draft tests for approval and explain coverage gaps and failing results. Tests are saved only from the Picolo page.
+      skills:
+        - picolo-qa
+      conversationStarters:
+        - Generate tests for this story
+        - Where is coverage missing?
+        - Which tests are failing?
