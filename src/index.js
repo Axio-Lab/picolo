@@ -232,3 +232,61 @@ for (const [, entry] of Object.entries(ROVO)) {
     const action = ACTIONS[entry.catalog];
     OPS[entry.catalog] = {
       cap: action.kind === "write" ? "write" : "read",
+      requiresAi: action.kind === "ai",
+      run: (input, ctx) => runCatalogAction(entry.catalog, input, ctx),
+    };
+  }
+}
+
+exports.rovoAction = async (payload, context) => {
+  const moduleKey = payload?.context?.moduleKey || "";
+  const entry = Object.entries(ROVO).find(([key]) => moduleKey === key || moduleKey.endsWith(`-${key}`) || moduleKey.endsWith(`__${key}`))?.[1];
+  if (!entry) return { ok: false, error: `Picolo does not know the action ${moduleKey}.` };
+  const jiraContext = payload?.context?.jira || {};
+  const input = { ...payload };
+  delete input.context;
+  if (!input.projectKey && jiraContext.projectKey) input.projectKey = jiraContext.projectKey;
+  if (!input.issueKey && typeof jiraContext.issueKey === "string") input.issueKey = jiraContext.issueKey;
+  if (!input.projectKey && input.issueKey) input.projectKey = String(input.issueKey).split("-")[0];
+  const accountId = context?.accountId || context?.principal?.accountId;
+  const response = await runAction(entry.op || entry.catalog, input, { accountId, actor: undefined, aiBudgetMs: 40000 }, "rovo");
+  if (response.ok && response.result?.jobId) {
+    return { ok: true, result: { started: true, message: "Picolo started this in the background. Results appear in Picolo under Automate." } };
+  }
+  return response;
+};
+
+// ---------- CI webhook ----------
+
+function respond(statusCode, payload) {
+  return { statusCode, headers: { "Content-Type": ["application/json"] }, body: JSON.stringify(payload) };
+}
+
+function header(request, name) {
+  const headers = request?.headers || {};
+  const value = headers[name] ?? headers[name.toLowerCase()] ?? Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+exports.ciResults = async (request) => {
+  let body;
+  try {
+    body = typeof request.body === "string" ? JSON.parse(request.body || "{}") : request.body || {};
+  } catch (error) {
+    return respond(400, { ok: false, error: "Send a JSON body." });
+  }
+  try {
+    const result = await quality.handleCiResults(body, header(request, "x-picolo-token"));
+    await auth.addAudit({ action: "recordTestResult", accountId: "ci", allowed: true, target: body.projectKey, source: "ci" });
+    return respond(200, { ok: true, result });
+  } catch (error) {
+    await auth.addAudit({ action: "recordTestResult", accountId: "ci", allowed: false, reason: error.message, source: "ci" });
+    return respond(error.status || 400, { ok: false, error: error.message });
+  }
+};
+
+// ---------- Teamwork Graph connection ----------
+
+exports.onConnectionChange = (request) => graph.onConnectionChange(request);
+
+exports.graphTask = (request) => graph.runTask(request);
