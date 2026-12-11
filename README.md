@@ -30,8 +30,6 @@ People open one Picolo page from the Jira Apps menu. Quality, Automate, Intellig
 
 Picolo works in both directions with Teamwork Graph. It publishes what it learns (playbooks, test plans, and release decisions) so Rovo Search and Rovo Chat can answer from them. It also reads the pull requests, deployments, and goals linked to each work item and uses them in release verdicts, answers, and agents.
 
-Bitbucket pull request review ships separately as Picolo for Bitbucket, because Forge does not allow a Bitbucket module in the same app as Jira.
-
 ## How Picolo acts
 
 - **As the person.** Every read and write goes through the Jira REST API with `asUser()`, so Jira permissions apply. Recipe runs started by events act as the person who published the recipe, through offline impersonation (`allowImpersonation` on the Jira scopes).
