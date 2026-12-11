@@ -92,3 +92,50 @@ function AppRouter({ children }: { children: ReactNode }) {
         }
       }
     })();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, []);
+
+  if (history && historyState) {
+    return (
+      <Router navigator={history} navigationType={historyState.action} location={historyState.location}>
+        {children}
+      </Router>
+    );
+  }
+
+  if (fallback) return <HashRouter>{children}</HashRouter>;
+  return null;
+}
+
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<Shell />}>
+        <Route index element={<HomePage />} />
+        <Route path="quality" element={<QualityPage />} />
+        <Route path="automate" element={<AutomatePage />} />
+        <Route path="intelligence" element={<IntelligencePage />} />
+        <Route path="insights" element={<InsightsPage />} />
+        <Route path="agents" element={<AgentsPage />} />
+        <Route path="admin" element={<AdminPage />} />
+      </Route>
+    </Routes>
+  );
+}
+
+export function App() {
+  return (
+    <ToastProvider>
+      <PicoloProvider>
+        <AppRouter>
+          <AppRoutes />
+        </AppRouter>
+      </PicoloProvider>
+    </ToastProvider>
+  );
+}
