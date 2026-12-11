@@ -1,0 +1,657 @@
+modules:
+  llm:
+    - key: picolo-llm
+      model:
+        - claude
+  jira:globalPage:
+    - key: picolo
+      resource: picolo-ui
+      resolver:
+        function: resolver
+      title: Picolo - AI operator for teams that lives in Jira.
+      icon: resource:picolo-ui;picolo.svg
+      layout: blank
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: rovo-action
+      handler: index.rovoAction
+    - key: ci-results
+      handler: index.ciResults
+    - key: job-runner
+      handler: index.runJob
+      timeoutSeconds: 900
+    - key: jira-events
+      handler: index.onJiraEvent
+    - key: graph-connect
+      handler: index.onConnectionChange
+    - key: graph-task
+      handler: index.graphTask
+      timeoutSeconds: 900
+  trigger:
+    - key: picolo-jira-events
+      function: jira-events
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:assigned:issue
+        - avi:jira:commented:issue
+      filter:
+        ignoreSelf: false
+  webtrigger:
+    - key: ci-results-hook
+      function: ci-results
+  consumer:
+    - key: job-consumer
+      queue: picolo-jobs
+      function: job-runner
+  action:
+    - key: get-release-readiness
+      name: Get release readiness
+      function: rovo-action
+      actionVerb: GET
+      description: Score a Jira project or fix version as Ready, At risk, or Not ready from saved tests, latest results, and open bugs.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        version:
+          title: Fix version
+          type: string
+          required: false
+          description: Fix version name. Leave empty to score the open sprint.
+    - key: get-traceability
+      name: Get traceability
+      function: rovo-action
+      actionVerb: GET
+      description: List requirements with their Picolo tests, latest results, and open defects.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Limit to one work item.
+    - key: get-quality-trends
+      name: Get quality trends
+      function: rovo-action
+      actionVerb: GET
+      description: Pass rate, failures, flaky tests, and defects raised in the last 30 days.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: get-project-health
+      name: Get project health
+      function: rovo-action
+      actionVerb: GET
+      description: Flow, bug, sprint, quality, and automation metrics for a project, each from a named JQL query.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: get-recommendation
+      name: Get recommendation
+      function: rovo-action
+      actionVerb: GET
+      description: Name the top delivery risks for a project with evidence and one action each.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: ask-context
+      name: Ask about the project
+      function: rovo-action
+      actionVerb: GET
+      description: Answer a question from Jira work items the user can see, citing work item keys.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        question:
+          title: Question
+          type: string
+          required: true
+          description: The question to answer.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Work item the question is about.
+    - key: draft-content
+      name: Draft content
+      function: rovo-action
+      actionVerb: GET
+      description: Draft a story, acceptance criteria, release notes, a standup update, or a bug report. Nothing is saved.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        kind:
+          title: Kind
+          type: string
+          required: true
+          description: story, acceptance, releaseNotes, standup, or bugReport.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Work item to base the draft on.
+        version:
+          title: Fix version
+          type: string
+          required: false
+          description: Fix version for release notes.
+        prompt:
+          title: Instructions
+          type: string
+          required: false
+          description: Extra instructions for the draft.
+    - key: list-recipes
+      name: List recipes
+      function: rovo-action
+      actionVerb: GET
+      description: List the automation recipes Picolo learned for a project, with status and run statistics.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: run-recipe
+      name: Run recipe
+      function: rovo-action
+      actionVerb: TRIGGER
+      description: Run a saved recipe on a work item. Writes in unpublished recipes wait for approval.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        recipeId:
+          title: Recipe id
+          type: string
+          required: true
+          description: Recipe id from list recipes.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Work item to run on.
+    - key: list-approvals
+      name: List approvals
+      function: rovo-action
+      actionVerb: GET
+      description: List recipe steps waiting for a person to approve them.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: generate-test-cases
+      name: Generate test cases
+      function: rovo-action
+      actionVerb: GET
+      description: Draft positive, negative, and edge-case tests for a work item. Drafts are saved only from the Picolo page.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item the tests should cover.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key.
+    - key: find-similar-issues
+      name: Find similar work items
+      function: rovo-action
+      actionVerb: GET
+      description: Find work items in the same project with similar text, for duplicate checks.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to compare.
+    - key: classify-request
+      name: Classify request
+      function: rovo-action
+      actionVerb: GET
+      description: Classify a work item or service request and suggest a priority.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to classify.
+        categories:
+          title: Categories
+          type: string
+          required: false
+          description: Comma-separated categories to choose from.
+    - key: draft-reply
+      name: Draft reply
+      function: rovo-action
+      actionVerb: GET
+      description: Draft the next reply on a ticket. Nothing is posted.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Ticket to reply on.
+        guidance:
+          title: Guidance
+          type: string
+          required: false
+          description: What the reply should do.
+    - key: audit-bug
+      name: Audit bug
+      function: rovo-action
+      actionVerb: GET
+      description: Check a bug report for missing information, reproducibility, priority, and duplicates.
+      inputs:
+        issueKey:
+          title: Bug key
+          type: string
+          required: true
+          description: Bug to audit.
+    - key: summarize-issue
+      name: Summarize work item
+      function: rovo-action
+      actionVerb: GET
+      description: Summarize a work item's state and next steps.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to summarize.
+    - key: get-pull-requests
+      name: Get pull requests
+      function: rovo-action
+      actionVerb: GET
+      description: Pull requests linked to a work item, from Teamwork Graph with Jira development information as a fallback.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item key.
+    - key: get-delivery-context
+      name: Get delivery context
+      function: rovo-action
+      actionVerb: GET
+      description: Pull requests, deployments, and goals linked to a work item in Teamwork Graph.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item key.
+    - key: get-linked-loom
+      name: Get linked Loom
+      function: rovo-action
+      actionVerb: GET
+      description: Loom walkthroughs linked on a work item.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item key.
+    - key: search-issues
+      name: Search work items
+      function: rovo-action
+      actionVerb: GET
+      description: Search work items with JQL.
+      inputs:
+        jql:
+          title: JQL
+          type: string
+          required: true
+          description: JQL query.
+        max:
+          title: Maximum results
+          type: integer
+          required: false
+          description: Up to 50.
+    - key: add-comment
+      name: Add comment
+      function: rovo-action
+      actionVerb: CREATE
+      description: Comment on a work item. On service requests, visibility public replies to the customer and internal is team only.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to comment on.
+        body:
+          title: Comment
+          type: string
+          required: true
+          description: Comment text.
+        visibility:
+          title: Visibility
+          type: string
+          required: false
+          description: public or internal. Defaults to internal on service requests.
+    - key: transition-issue
+      name: Change status
+      function: rovo-action
+      actionVerb: UPDATE
+      description: Move a work item to a status, optionally with a comment.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to move.
+        status:
+          title: Status
+          type: string
+          required: true
+          description: Target status name.
+        comment:
+          title: Comment
+          type: string
+          required: false
+          description: Optional comment.
+    - key: assign-issue
+      name: Assign work item
+      function: rovo-action
+      actionVerb: UPDATE
+      description: Assign a work item to an account id, the reporter, or nobody.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to assign.
+        assignee:
+          title: Assignee
+          type: string
+          required: true
+          description: Account id, reporter, or unassigned.
+    - key: set-priority
+      name: Set priority
+      function: rovo-action
+      actionVerb: UPDATE
+      description: Set a work item's priority by name.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to update.
+        priority:
+          title: Priority
+          type: string
+          required: true
+          description: Priority name, such as High.
+    - key: link-issues
+      name: Link work items
+      function: rovo-action
+      actionVerb: CREATE
+      description: Link two work items, for example as duplicates.
+      inputs:
+        fromKey:
+          title: From work item
+          type: string
+          required: true
+          description: First work item key.
+        toKey:
+          title: To work item
+          type: string
+          required: true
+          description: Second work item key.
+        linkType:
+          title: Link type
+          type: string
+          required: false
+          description: Link type name, such as Relates or Duplicate.
+  rovo:mcp:
+    - key: picolo-mcp
+      name: Picolo
+      tools:
+        - get-release-readiness
+        - get-traceability
+        - get-quality-trends
+        - get-project-health
+        - get-recommendation
+        - ask-context
+        - draft-content
+        - list-recipes
+        - run-recipe
+        - list-approvals
+        - generate-test-cases
+        - find-similar-issues
+        - classify-request
+        - draft-reply
+        - audit-bug
+        - summarize-issue
+        - get-pull-requests
+        - get-delivery-context
+        - get-linked-loom
+        - search-issues
+        - add-comment
+        - transition-issue
+        - assign-issue
+        - set-priority
+        - link-issues
+  rovo:skill:
+    - key: picolo-project
+      source:
+        dir: skills/picolo-project
+      dependencies:
+        tools:
+          - get-project-health
+          - get-recommendation
+          - get-release-readiness
+          - ask-context
+          - summarize-issue
+          - draft-content
+    - key: picolo-qa
+      source:
+        dir: skills/picolo-qa
+      dependencies:
+        tools:
+          - generate-test-cases
+          - get-traceability
+          - get-release-readiness
+          - get-quality-trends
+    - key: picolo-service
+      source:
+        dir: skills/picolo-service
+      dependencies:
+        tools:
+          - classify-request
+          - draft-reply
+          - find-similar-issues
+          - add-comment
+          - transition-issue
+          - assign-issue
+          - list-recipes
+          - run-recipe
+    - key: picolo-devops
+      source:
+        dir: skills/picolo-devops
+      dependencies:
+        tools:
+          - get-release-readiness
+          - get-quality-trends
+          - get-pull-requests
+          - get-delivery-context
+          - get-linked-loom
+    - key: picolo-bug-audit
+      source:
+        dir: skills/picolo-bug-audit
+      dependencies:
+        tools:
+          - search-issues
+          - audit-bug
+          - find-similar-issues
+          - add-comment
+          - set-priority
+          - link-issues
+  rovo:agent:
+    - key: project-agent
+      name: Picolo Project
+      description: Reports progress, blockers, stale work, and release risk from live Jira data.
+      prompt: You are Picolo Project. Use your skills to report open work, blockers, and the release verdict, citing work item keys. Do not change Jira unless the user asks.
+      skills:
+        - picolo-project
+      conversationStarters:
+        - What is blocking this project?
+        - Is this release ready?
+        - Write today's standup update
+    - key: qa-agent
+      name: Picolo QA
+      description: Drafts tests, finds coverage gaps, and scores release readiness.
+      prompt: You are Picolo QA. Draft tests for approval and explain coverage gaps and failing results. Tests are saved only from the Picolo page.
+      skills:
+        - picolo-qa
+      conversationStarters:
+        - Generate tests for this story
+        - Where is coverage missing?
+        - Which tests are failing?
+    - key: service-agent
+      name: Picolo Service
+      description: Classifies service requests, drafts replies, finds duplicates, and runs approved service recipes.
+      prompt: You are Picolo Service. Classify the request, check for duplicates, and draft the reply. Post a public reply, change status, or assign only after the user confirms.
+      skills:
+        - picolo-service
+      conversationStarters:
+        - Triage this request
+        - Draft a reply to the customer
+        - Is this a duplicate?
+    - key: devops-agent
+      name: Picolo DevOps
+      description: Connects pull requests, deployments, goals, and test results from Teamwork Graph to release risk.
+      prompt: You are Picolo DevOps. Use quality results and Teamwork Graph delivery data (linked pull requests, deployments, and goals) to explain release risk. Do not claim a pipeline or deployment result that was not returned.
+      skills:
+        - picolo-devops
+      conversationStarters:
+        - What is the release risk?
+        - What is linked to this work item, and has it shipped?
+        - Which goals does this release move?
+    - key: bug-audit-agent
+      name: Picolo Bug Audit
+      description: Audits bug reports for missing information, duplicates, and wrong priorities.
+      prompt: You are Picolo Bug Audit. Audit the bug, name what is missing, and propose a priority or duplicate link. Comment, change priority, or link only after the user confirms.
+      skills:
+        - picolo-bug-audit
+      conversationStarters:
+        - Audit this bug
+        - Find duplicates of this bug
+        - Which open bugs are missing information?
+  graph:connector:
+    - key: picolo-graph
+      name: Picolo
+      capabilities:
+        replicatesPermissions: true
+        syncFidelity: mirror
+        supportsIncrementalSync: true
+      icons:
+        light: resource:picolo-icon
+        dark: resource:picolo-icon
+      objectTypes:
+        - atlassian:document
+      orchestration:
+        taskRunner:
+          function: graph-task
+      datasource:
+        onConnectionChange:
+          function: graph-connect
+resources:
+  - key: picolo-ui
+    path: static/ui/dist
+  - key: picolo-icon
+    path: static/icon
+remotes:
+  - key: gemini
+    baseUrl: https://generativelanguage.googleapis.com
+    operations:
+      - fetch
+  - key: openai
+    baseUrl: https://api.openai.com
+    operations:
+      - fetch
+  - key: anthropic
+    baseUrl: https://api.anthropic.com
+    operations:
+      - fetch
+  - key: grok
+    baseUrl: https://api.x.ai
+    operations:
+      - fetch
+  - key: openrouter
+    baseUrl: https://openrouter.ai
+    operations:
+      - fetch
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/6a3799ac-b089-456c-9fb8-19a551691959
+  rovo:
+    tag: picolo
+    description: Learns your team's Jira workflows and runs them, with AI for QA, service, bug audit, and delivery.
+    keywords:
+      - quality
+      - automation
+      - agents
+permissions:
+  scopes:
+    storage:app: {}
+    read:jira-work:
+      allowImpersonation: true
+    write:jira-work:
+      allowImpersonation: true
+    read:jira-user:
+      allowImpersonation: true
+    read:servicedesk-request:
+      allowImpersonation: true
+    write:servicedesk-request:
+      allowImpersonation: true
+    read:graph:user:atlassian: {}
+    read:graph:issue:jira: {}
+    read:graph:pull-request:external: {}
+    read:graph:deployment:external: {}
+    read:graph:goal:atlassian: {}
+    read:object:jira: {}
+    write:object:jira: {}
+    delete:object:jira: {}
+  external:
+    fetch:
+      backend:
+        - remote: gemini
+        - remote: openai
+        - remote: anthropic
+        - remote: grok
+        - remote: openrouter
+  content:
+    styles:
+      - unsafe-inline
