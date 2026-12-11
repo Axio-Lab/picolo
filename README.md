@@ -1,6 +1,28 @@
 # Picolo
 
-Picolo is an AI operator for teams that lives in Jira. It learns the Jira work, then autonomously runs quality, service, and delivery.
+Picolo is an AI operator inside Jira that learns your team's workflows by observing you do day-to-day repetitive tasks like handling support tickets, PR and code reviews, then autonomously handles them next time.
+
+
+
+```mermaid
+flowchart TB
+  UI["Picolo page (Custom UI)"] --> Resolver["Resolver: role check, audit"]
+  Rovo["Rovo agents and MCP"] --> Resolver
+  Events["Jira product events"] --> Engine["Capture and recipe matching"]
+  Resolver --> Catalog["Action catalog"]
+  Resolver --> Queue["Queue: picolo-jobs, 900 s"]
+  Engine --> Queue
+  Queue --> Catalog
+  Catalog --> Jira["Jira and JSM REST as the user"]
+  Catalog --> AI["Default AI provider: Atlassian (Forge LLMs) or customer key"]
+  Catalog --> KVS["Forge storage"]
+  Catalog --> TWGRead["Teamwork Graph: PRs, deployments, goals"]
+  Queue --> Connector["Graph connector: playbooks, test plans, decisions"]
+  Connector --> Search["Rovo Search and Chat"]
+  CI["CI pipeline"] --> Hook["Web trigger with token"] --> KVS
+```
+
+
 
 It is a Forge app for Jira and Jira Service Management. It designs and tracks tests, scores releases, learns ticket workflows by watching a person do them and then runs them on new tickets, answers questions about a project with sources, reports delivery health, and runs agents over the same work. A published recipe runs on its own. A step marked for approval waits. Agents propose a write and wait for confirmation.
 
@@ -71,26 +93,6 @@ The default AI provider, saved keys, and fast and deep models, the default role 
 **Reading.** Picolo calls curated Teamwork Graph queries as the user, so results are permission filtered: `jiraWorkItemLinkedExternalPullRequests`, `jiraWorkItemLinkedExternalDeployments`, and `jiraWorkItemGoals`. Up to 48 work items are checked per verdict, in batches of 8. If the graph is unavailable, readiness still scores from Jira and says why.
 
 **Setup.** After installing, an organization admin opens Atlassian Administration, then Apps, Connected apps, Picolo, Connections, and selects Connect. Graph reads need pull requests and deployments in Jira from a connected Bitbucket, GitHub, GitLab, or CI tool. Goals come from Atlassian Goals linked to work items.
-
-## Architecture
-
-```mermaid
-flowchart TB
-  UI["Picolo page (Custom UI)"] --> Resolver["Resolver: role check, audit"]
-  Rovo["Rovo agents and MCP"] --> Resolver
-  Events["Jira product events"] --> Engine["Capture and recipe matching"]
-  Resolver --> Catalog["Action catalog"]
-  Resolver --> Queue["Queue: picolo-jobs, 900 s"]
-  Engine --> Queue
-  Queue --> Catalog
-  Catalog --> Jira["Jira and JSM REST as the user"]
-  Catalog --> AI["Default AI provider: Atlassian (Forge LLMs) or customer key"]
-  Catalog --> KVS["Forge storage"]
-  Catalog --> TWGRead["Teamwork Graph: PRs, deployments, goals"]
-  Queue --> Connector["Graph connector: playbooks, test plans, decisions"]
-  Connector --> Search["Rovo Search and Chat"]
-  CI["CI pipeline"] --> Hook["Web trigger with token"] --> KVS
-```
 
 Resolvers stop at 25 seconds, so test design, recipe learning, recipe runs, backtests, agent runs, answers, drafts, recommendations, and Teamwork Graph syncs run on the `picolo-jobs` queue and the page polls for the result. Rovo actions have 55 seconds and run answers inline.
 
