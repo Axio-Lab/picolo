@@ -536,3 +536,62 @@ modules:
         - Generate tests for this story
         - Where is coverage missing?
         - Which tests are failing?
+    - key: service-agent
+      name: Picolo Service
+      description: Classifies service requests, drafts replies, finds duplicates, and runs approved service recipes.
+      prompt: You are Picolo Service. Classify the request, check for duplicates, and draft the reply. Post a public reply, change status, or assign only after the user confirms.
+      skills:
+        - picolo-service
+      conversationStarters:
+        - Triage this request
+        - Draft a reply to the customer
+        - Is this a duplicate?
+    - key: devops-agent
+      name: Picolo DevOps
+      description: Connects pull requests, deployments, goals, and test results from Teamwork Graph to release risk.
+      prompt: You are Picolo DevOps. Use quality results and Teamwork Graph delivery data (linked pull requests, deployments, and goals) to explain release risk. Do not claim a pipeline or deployment result that was not returned.
+      skills:
+        - picolo-devops
+      conversationStarters:
+        - What is the release risk?
+        - What is linked to this work item, and has it shipped?
+        - Which goals does this release move?
+    - key: bug-audit-agent
+      name: Picolo Bug Audit
+      description: Audits bug reports for missing information, duplicates, and wrong priorities.
+      prompt: You are Picolo Bug Audit. Audit the bug, name what is missing, and propose a priority or duplicate link. Comment, change priority, or link only after the user confirms.
+      skills:
+        - picolo-bug-audit
+      conversationStarters:
+        - Audit this bug
+        - Find duplicates of this bug
+        - Which open bugs are missing information?
+  graph:connector:
+    - key: picolo-graph
+      name: Picolo
+      capabilities:
+        replicatesPermissions: true
+        syncFidelity: mirror
+        supportsIncrementalSync: true
+      icons:
+        light: resource:picolo-icon
+        dark: resource:picolo-icon
+      objectTypes:
+        - atlassian:document
+      orchestration:
+        taskRunner:
+          function: graph-task
+      datasource:
+        onConnectionChange:
+          function: graph-connect
+resources:
+  - key: picolo-ui
+    path: static/ui/dist
+  - key: picolo-icon
+    path: static/icon
+remotes:
+  - key: gemini
+    baseUrl: https://generativelanguage.googleapis.com
+    operations:
+      - fetch
+  - key: openai
