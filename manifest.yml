@@ -297,3 +297,62 @@ modules:
           title: Work item key
           type: string
           required: true
+          description: Work item key.
+    - key: get-delivery-context
+      name: Get delivery context
+      function: rovo-action
+      actionVerb: GET
+      description: Pull requests, deployments, and goals linked to a work item in Teamwork Graph.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item key.
+    - key: get-linked-loom
+      name: Get linked Loom
+      function: rovo-action
+      actionVerb: GET
+      description: Loom walkthroughs linked on a work item.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item key.
+    - key: search-issues
+      name: Search work items
+      function: rovo-action
+      actionVerb: GET
+      description: Search work items with JQL.
+      inputs:
+        jql:
+          title: JQL
+          type: string
+          required: true
+          description: JQL query.
+        max:
+          title: Maximum results
+          type: integer
+          required: false
+          description: Up to 50.
+    - key: add-comment
+      name: Add comment
+      function: rovo-action
+      actionVerb: CREATE
+      description: Comment on a work item. On service requests, visibility public replies to the customer and internal is team only.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to comment on.
+        body:
+          title: Comment
+          type: string
+          required: true
+          description: Comment text.
+        visibility:
+          title: Visibility
+          type: string
+          required: false
