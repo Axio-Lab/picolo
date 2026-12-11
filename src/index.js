@@ -173,3 +173,62 @@ const SYSTEM_JOBS = new Set(["recipe", "graphSync"]);
 exports.runJob = async (event) => {
   const jobId = event?.body?.jobId;
   const job = jobId ? await getJob(jobId) : null;
+  if (!job) return;
+  await updateJob(job, { status: "running", startedAt: new Date().toISOString() });
+  try {
+    const ctx = { actor: job.accountId || undefined, accountId: job.accountId };
+    if (!job.accountId && !SYSTEM_JOBS.has(job.kind)) throw new Error("This job has no user to act as.");
+    const result = await JOBS[job.kind](job, ctx);
+    await updateJob(job, { status: "done", result, finishedAt: new Date().toISOString() });
+  } catch (error) {
+    console.error(`job ${job.kind} failed`, error.message);
+    await updateJob(job, { status: "failed", error: error.message, finishedAt: new Date().toISOString() });
+  }
+};
+
+// ---------- Jira events ----------
+
+exports.onJiraEvent = async (event) => {
+  console.log("jira event", event?.eventType, event?.issue?.key, event?.selfGenerated ? "self" : "external");
+  try {
+    await automate.onJiraEvent(event);
+  } catch (error) {
+    console.error("event handling failed", event?.eventType, error.message);
+  }
+};
+
+// ---------- Rovo actions and MCP tools ----------
+
+const ROVO = {
+  "get-release-readiness": { op: "getReleaseReadiness" },
+  "get-traceability": { op: "getTraceability" },
+  "get-quality-trends": { op: "getQualityTrends" },
+  "get-project-health": { op: "getInsights" },
+  "get-recommendation": { op: "getRecommendation" },
+  "ask-context": { op: "askContext" },
+  "draft-content": { op: "draftContent" },
+  "list-recipes": { op: "listRecipes" },
+  "run-recipe": { op: "runRecipe" },
+  "list-approvals": { op: "listApprovals" },
+  "generate-test-cases": { catalog: "draftTestCases" },
+  "find-similar-issues": { catalog: "findSimilarIssues" },
+  "classify-request": { catalog: "classifyRequest" },
+  "draft-reply": { catalog: "draftReply" },
+  "audit-bug": { catalog: "auditBug" },
+  "summarize-issue": { catalog: "summarizeIssue" },
+  "get-pull-requests": { catalog: "getPullRequests" },
+  "get-delivery-context": { catalog: "getDeliveryContext" },
+  "get-linked-loom": { catalog: "getLinkedLoom" },
+  "search-issues": { catalog: "searchIssues" },
+  "add-comment": { catalog: "addComment" },
+  "transition-issue": { catalog: "transitionIssue" },
+  "assign-issue": { catalog: "assignIssue" },
+  "set-priority": { catalog: "setPriority" },
+  "link-issues": { catalog: "linkIssues" },
+};
+
+for (const [, entry] of Object.entries(ROVO)) {
+  if (entry.catalog && !OPS[entry.catalog]) {
+    const action = ACTIONS[entry.catalog];
+    OPS[entry.catalog] = {
+      cap: action.kind === "write" ? "write" : "read",
