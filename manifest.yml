@@ -356,3 +356,63 @@ modules:
           title: Visibility
           type: string
           required: false
+          description: public or internal. Defaults to internal on service requests.
+    - key: transition-issue
+      name: Change status
+      function: rovo-action
+      actionVerb: UPDATE
+      description: Move a work item to a status, optionally with a comment.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to move.
+        status:
+          title: Status
+          type: string
+          required: true
+          description: Target status name.
+        comment:
+          title: Comment
+          type: string
+          required: false
+          description: Optional comment.
+    - key: assign-issue
+      name: Assign work item
+      function: rovo-action
+      actionVerb: UPDATE
+      description: Assign a work item to an account id, the reporter, or nobody.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to assign.
+        assignee:
+          title: Assignee
+          type: string
+          required: true
+          description: Account id, reporter, or unassigned.
+    - key: set-priority
+      name: Set priority
+      function: rovo-action
+      actionVerb: UPDATE
+      description: Set a work item's priority by name.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to update.
+        priority:
+          title: Priority
+          type: string
+          required: true
+          description: Priority name, such as High.
+    - key: link-issues
+      name: Link work items
+      function: rovo-action
+      actionVerb: CREATE
+      description: Link two work items, for example as duplicates.
+      inputs:
