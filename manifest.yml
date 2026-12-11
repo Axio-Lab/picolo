@@ -237,3 +237,63 @@ modules:
       name: Classify request
       function: rovo-action
       actionVerb: GET
+      description: Classify a work item or service request and suggest a priority.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to classify.
+        categories:
+          title: Categories
+          type: string
+          required: false
+          description: Comma-separated categories to choose from.
+    - key: draft-reply
+      name: Draft reply
+      function: rovo-action
+      actionVerb: GET
+      description: Draft the next reply on a ticket. Nothing is posted.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Ticket to reply on.
+        guidance:
+          title: Guidance
+          type: string
+          required: false
+          description: What the reply should do.
+    - key: audit-bug
+      name: Audit bug
+      function: rovo-action
+      actionVerb: GET
+      description: Check a bug report for missing information, reproducibility, priority, and duplicates.
+      inputs:
+        issueKey:
+          title: Bug key
+          type: string
+          required: true
+          description: Bug to audit.
+    - key: summarize-issue
+      name: Summarize work item
+      function: rovo-action
+      actionVerb: GET
+      description: Summarize a work item's state and next steps.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to summarize.
+    - key: get-pull-requests
+      name: Get pull requests
+      function: rovo-action
+      actionVerb: GET
+      description: Pull requests linked to a work item, from Teamwork Graph with Jira development information as a fallback.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
