@@ -58,3 +58,64 @@ The default AI provider, saved keys, and fast and deep models, the default role 
 **Publishing.** Picolo ships a `graph:connector` that writes `atlassian:document` objects:
 
 | Document | Id | Linked work items |
+| --- | --- | --- |
+| Playbook: a published or paused recipe in plain English, with trigger, condition, steps, approvals, and time saved | `picolo-playbook-{recipeId}` | The work items it was learned from |
+| Test plan: every test for a work item, with latest results and defects | `picolo-tests-{issueKey}` | The work item and its defects |
+| Release decision: verdict, reasons, delivery signals, and goals | `picolo-release-{project}-{version}` | Work items in scope |
+
+- Each document is visible only to the people who can browse the project in Jira. The connector declares `replicatesPermissions`.
+- Changes sync incrementally through the job queue. That covers saving, publishing, or deleting a recipe, finishing a run, saving or running a test, and scoring a release. Draft recipes and deleted items are removed from the graph.
+- Connecting runs a full sync. Platform orchestration (`taskRunner`) refreshes everything daily.
+- Every `setObjects` response is checked for rejected objects, and the result appears in Admin.
+
+**Reading.** Picolo calls curated Teamwork Graph queries as the user, so results are permission filtered: `jiraWorkItemLinkedExternalPullRequests`, `jiraWorkItemLinkedExternalDeployments`, and `jiraWorkItemGoals`. Up to 48 work items are checked per verdict, in batches of 8. If the graph is unavailable, readiness still scores from Jira and says why.
+
+**Setup.** After installing, an organization admin opens Atlassian Administration, then Apps, Connected apps, Picolo, Connections, and selects Connect. Graph reads need pull requests and deployments in Jira from a connected Bitbucket, GitHub, GitLab, or CI tool. Goals come from Atlassian Goals linked to work items.
+
+## Architecture
+
+```mermaid
+flowchart TB
+  UI["Picolo page (Custom UI)"] --> Resolver["Resolver: role check, audit"]
+  Rovo["Rovo agents and MCP"] --> Resolver
+  Events["Jira product events"] --> Engine["Capture and recipe matching"]
+  Resolver --> Catalog["Action catalog"]
+  Resolver --> Queue["Queue: picolo-jobs, 900 s"]
+  Engine --> Queue
+  Queue --> Catalog
+  Catalog --> Jira["Jira and JSM REST as the user"]
+  Catalog --> AI["Default AI provider: Atlassian (Forge LLMs) or customer key"]
+  Catalog --> KVS["Forge storage"]
+  Catalog --> TWGRead["Teamwork Graph: PRs, deployments, goals"]
+  Queue --> Connector["Graph connector: playbooks, test plans, decisions"]
+  Connector --> Search["Rovo Search and Chat"]
+  CI["CI pipeline"] --> Hook["Web trigger with token"] --> KVS
+```
+
+Resolvers stop at 25 seconds, so test design, recipe learning, recipe runs, backtests, agent runs, answers, drafts, recommendations, and Teamwork Graph syncs run on the `picolo-jobs` queue and the page polls for the result. Rovo actions have 55 seconds and run answers inline.
+
+Storage keeps one key per record, so tests, recipes, runs, and the audit log are not capped. Runs are kept for 180 days and audit entries for 365.
+
+## Data egress
+
+With the Atlassian provider, AI requests stay on Atlassian through Forge LLMs. With another provider, Picolo calls that provider's host only when someone uses an AI feature, and only with that organization's key: `generativelanguage.googleapis.com`, `api.openai.com`, `api.anthropic.com`, `api.x.ai`, or `openrouter.ai`. Gemini requests set `store: false`. Everything else stays in Atlassian, including Teamwork Graph reads and the documents Picolo publishes.
+
+## Development
+
+```sh
+npm install && npm install --prefix static/ui
+npm test                      # unit tests for the recipe engine, providers, and graph documents
+npm run build                 # Custom UI bundle
+forge lint
+```
+
+Seed realistic data on a test site. The script runs on your machine with your own API token and is never part of the app:
+
+```sh
+export ATLASSIAN_EMAIL=you@example.com
+export ATLASSIAN_API_TOKEN=...
+node scripts/seed.js --site your-site.atlassian.net          # preview
+node scripts/seed.js --site your-site.atlassian.net --yes    # create
+```
+
+It creates a Scrum project `SHOP` with stories, bugs, a fix version, an active sprint, and a blocking link, and a customer service project `HELP` with support requests when Jira Service Management is on the site.
