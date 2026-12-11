@@ -115,3 +115,61 @@ async function executeProposal({ action, input }, ctx) {
 
 async function runAction(name, input, ctx, source) {
   const op = OPS[name];
+  if (!op) return { ok: false, error: `Unknown action ${name}.` };
+  const accountId = ctx.accountId;
+  try {
+    const decision = await auth.authorize(op.cap, accountId, ctx.actor);
+    if (!decision.allowed) {
+      await auth.addAudit({ action: name, accountId, allowed: false, reason: decision.reason, source });
+      return { ok: false, error: decision.reason };
+    }
+    if (op.requiresAi && !(await llm.isConfigured())) {
+      return { ok: false, error: "Picolo AI is off on this site. An organization admin can add an AI provider key in Admin." };
+    }
+    // Resolvers stop at 25 seconds, so the UI queues long work; Rovo actions get 55 seconds and run inline when they can.
+    const queue = op.job && !(source === "rovo" && op.run);
+    const result = queue
+      ? await startJob(op.job, input || {}, accountId, { concurrencyKey: `${op.job}:${accountId}` })
+      : await op.run(input || {}, ctx);
+    if (op.cap !== "read") {
+      await auth.addAudit({ action: name, accountId, allowed: true, target: input?.issueKey || input?.projectKey || "", source });
+    }
+    if (ACTIONS[name]?.kind === "write") await automate.recordPicoloStep(name, input || {}, ctx);
+    return { ok: true, result };
+  } catch (error) {
+    if (!QUIET.has(name)) console.error(`${name} failed`, error.message);
+    if (op.cap !== "read") {
+      await auth.addAudit({ action: name, accountId, allowed: false, reason: error.message, source });
+    }
+    return { ok: false, error: error.message };
+  }
+}
+
+const resolver = new Resolver();
+for (const name of Object.keys(OPS)) {
+  resolver.define(name, async ({ payload, context }) => {
+    await graph.rememberCloudId(context?.cloudId).catch(() => {});
+    return runAction(name, payload, { accountId: context?.accountId, actor: undefined }, "ui");
+  });
+}
+exports.handler = resolver.getDefinitions();
+
+// ---------- queued jobs ----------
+
+const JOBS = {
+  generateTests: (job, ctx) => quality.generateTestCases(job.input, ctx),
+  learnRecipe: (job, ctx) => automate.learnRecipe(job.input, ctx),
+  recipe: (job) => automate.executeRecipe(job),
+  backtest: (job) => automate.executeBacktest(job),
+  agent: (job) => agents.executeAgent(job),
+  ask: (job, ctx) => intelligence.askContext(job.input, { ...ctx, aiBudgetMs: 90000 }),
+  draft: (job, ctx) => intelligence.draftContent(job.input, { ...ctx, aiBudgetMs: 90000 }),
+  recommend: (job, ctx) => insights.getRecommendation(job.input, { ...ctx, aiBudgetMs: 90000 }),
+  graphSync: (job) => graph.runQueuedSync(job.input),
+};
+
+const SYSTEM_JOBS = new Set(["recipe", "graphSync"]);
+
+exports.runJob = async (event) => {
+  const jobId = event?.body?.jobId;
+  const job = jobId ? await getJob(jobId) : null;
