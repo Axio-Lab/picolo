@@ -56,3 +56,62 @@ const OPS = {
   getRecommendation: { cap: "read", run: insights.getRecommendation, job: "recommend" },
 
   listAgents: { cap: "read", run: agents.listAgents },
+  saveAgentDefinition: { cap: "build", run: agents.saveAgentDefinition },
+  deleteAgentDefinition: { cap: "build", run: agents.deleteAgentDefinition },
+  runAgent: { cap: "write", run: agents.runAgent, requiresAi: true },
+  listAgentRuns: { cap: "read", run: agents.listAgentRuns },
+  decideProposal: { cap: "write", run: agents.decideProposal },
+
+  getSettings: { cap: "admin", run: admin.getSettings },
+  saveSettings: { cap: "admin", run: admin.saveSettings },
+  setProviderKey: { cap: "admin", run: admin.setProviderKey },
+  removeProviderKey: { cap: "admin", run: admin.removeProviderKey },
+  setGeminiKey: { cap: "admin", run: admin.setGeminiKey },
+  removeGeminiKey: { cap: "admin", run: admin.removeGeminiKey },
+  productStatus: { cap: "admin", run: admin.productStatus },
+  getGraphStatus: { cap: "admin", run: () => graph.status() },
+  syncGraph: { cap: "admin", run: (_input, ctx) => startJob("graphSync", { kind: "all" }, ctx.accountId, { concurrencyKey: "graphSync:all" }) },
+  searchUsers: { cap: "admin", run: (input, ctx) => jira.searchUsers(ctx.actor, input.query) },
+  listRoleAssignments: { cap: "admin", run: () => auth.listRoleAssignments() },
+  setUserRole: { cap: "admin", run: (input) => auth.setUserRole(input.accountId, input.role) },
+  getAudit: { cap: "admin", run: (input) => auth.getAudit(input) },
+};
+
+const QUIET = new Set(["getSession", "getJob", "activeCapture", "listProjects"]);
+
+async function session(_input, ctx) {
+  const user = await jira.currentUser(ctx.actor);
+  const role = await auth.getRole(ctx.accountId, ctx.actor);
+  const caps = [...auth.ROLE_CAPS[role]];
+  if (!caps.includes("admin") && (await auth.isSiteAdmin(ctx.actor))) caps.push("admin");
+  return {
+    accountId: ctx.accountId,
+    displayName: user.displayName,
+    role,
+    caps,
+    aiConfigured: await llm.isConfigured(),
+    siteUrl: await jira.siteUrl(ctx.actor),
+  };
+}
+
+async function readJob({ jobId }, ctx) {
+  const job = await getJob(jobId);
+  if (!job || (job.accountId && job.accountId !== ctx.accountId)) throw new Error("Job not found.");
+  return { id: job.id, kind: job.kind, status: job.status, result: job.result, error: job.error, progress: job.progress };
+}
+
+async function ciSetup({ rotate } = {}) {
+  const url = await forgeApi.webTrigger.getUrl("ci-results-hook");
+  const token = await quality.ciToken({ rotate });
+  return { url, token };
+}
+
+async function executeProposal({ action, input }, ctx) {
+  if (!ACTIONS[action] || ACTIONS[action].kind !== "write") throw new Error("Picolo can only run listed write actions.");
+  const result = await runCatalogAction(action, input || {}, ctx);
+  await automate.recordPicoloStep(action, input || {}, ctx);
+  return result;
+}
+
+async function runAction(name, input, ctx, source) {
+  const op = OPS[name];
