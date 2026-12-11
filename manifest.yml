@@ -177,3 +177,63 @@ modules:
     - key: run-recipe
       name: Run recipe
       function: rovo-action
+      actionVerb: TRIGGER
+      description: Run a saved recipe on a work item. Writes in unpublished recipes wait for approval.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+        recipeId:
+          title: Recipe id
+          type: string
+          required: true
+          description: Recipe id from list recipes.
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: Work item to run on.
+    - key: list-approvals
+      name: List approvals
+      function: rovo-action
+      actionVerb: GET
+      description: List recipe steps waiting for a person to approve them.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key.
+    - key: generate-test-cases
+      name: Generate test cases
+      function: rovo-action
+      actionVerb: GET
+      description: Draft positive, negative, and edge-case tests for a work item. Drafts are saved only from the Picolo page.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item the tests should cover.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key.
+    - key: find-similar-issues
+      name: Find similar work items
+      function: rovo-action
+      actionVerb: GET
+      description: Find work items in the same project with similar text, for duplicate checks.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: Work item to compare.
+    - key: classify-request
+      name: Classify request
+      function: rovo-action
+      actionVerb: GET
