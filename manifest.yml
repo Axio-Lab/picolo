@@ -416,3 +416,63 @@ modules:
       actionVerb: CREATE
       description: Link two work items, for example as duplicates.
       inputs:
+        fromKey:
+          title: From work item
+          type: string
+          required: true
+          description: First work item key.
+        toKey:
+          title: To work item
+          type: string
+          required: true
+          description: Second work item key.
+        linkType:
+          title: Link type
+          type: string
+          required: false
+          description: Link type name, such as Relates or Duplicate.
+  rovo:mcp:
+    - key: picolo-mcp
+      name: Picolo
+      tools:
+        - get-release-readiness
+        - get-traceability
+        - get-quality-trends
+        - get-project-health
+        - get-recommendation
+        - ask-context
+        - draft-content
+        - list-recipes
+        - run-recipe
+        - list-approvals
+        - generate-test-cases
+        - find-similar-issues
+        - classify-request
+        - draft-reply
+        - audit-bug
+        - summarize-issue
+        - get-pull-requests
+        - get-delivery-context
+        - get-linked-loom
+        - search-issues
+        - add-comment
+        - transition-issue
+        - assign-issue
+        - set-priority
+        - link-issues
+  rovo:skill:
+    - key: picolo-project
+      source:
+        dir: skills/picolo-project
+      dependencies:
+        tools:
+          - get-project-health
+          - get-recommendation
+          - get-release-readiness
+          - ask-context
+          - summarize-issue
+          - draft-content
+    - key: picolo-qa
+      source:
+        dir: skills/picolo-qa
+      dependencies:
