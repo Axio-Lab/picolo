@@ -595,3 +595,63 @@ remotes:
     operations:
       - fetch
   - key: openai
+    baseUrl: https://api.openai.com
+    operations:
+      - fetch
+  - key: anthropic
+    baseUrl: https://api.anthropic.com
+    operations:
+      - fetch
+  - key: grok
+    baseUrl: https://api.x.ai
+    operations:
+      - fetch
+  - key: openrouter
+    baseUrl: https://openrouter.ai
+    operations:
+      - fetch
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/6a3799ac-b089-456c-9fb8-19a551691959
+  rovo:
+    tag: picolo
+    description: Learns your team's Jira workflows and runs them, with AI for QA, service, bug audit, and delivery.
+    keywords:
+      - quality
+      - automation
+      - agents
+permissions:
+  scopes:
+    storage:app: {}
+    read:jira-work:
+      allowImpersonation: true
+    write:jira-work:
+      allowImpersonation: true
+    read:jira-user:
+      allowImpersonation: true
+    read:servicedesk-request:
+      allowImpersonation: true
+    write:servicedesk-request:
+      allowImpersonation: true
+    read:graph:user:atlassian: {}
+    read:graph:issue:jira: {}
+    read:graph:pull-request:external: {}
+    read:graph:deployment:external: {}
+    read:graph:goal:atlassian: {}
+    read:object:jira: {}
+    write:object:jira: {}
+    delete:object:jira: {}
+  external:
+    fetch:
+      backend:
+        - remote: gemini
+        - remote: openai
+        - remote: anthropic
+        - remote: grok
+        - remote: openrouter
+  content:
+    styles:
+      - unsafe-inline
